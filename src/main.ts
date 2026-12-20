@@ -6,13 +6,30 @@ import { calculatePayout } from './gameplay/payoutCalculator';
 const app = document.querySelector<HTMLElement>('#app')!;
 let phase: Phase = 'start';
 let speakerIndex = 0;
+let hostLineIndex = 0;
 let timer: number | undefined;
 let vote: Vote | null = null;
 let resultText = '';
 let selectedResponse = '';
 let responses: string[] = [];
 let openingTimer: number | undefined;
+const storiesRead = new Set<string>();
+let selectedProfile = '';
 const openingParagraph = 'Funny how quickly things change when you run out of options. I had spent the evening trying to win back money I’d already lost. Then came a message. No name. No explanation. Just an address and an offer. The contract was already signed. I understood the money. That was enough to make walking away feel impossible.';
+const hostLines = [
+  'Welcome. All six of you have signed the agreement. I will explain how this works.',
+  'Each of you begins with a balance of zero. Every round, I will present one statement. You may discuss it with the other participants for as long as you need.',
+  'When you are ready, each of you must make one final choice: Agree or Disagree.',
+  'Your payout is determined by the total number of votes on each side. It is not determined by who spoke most convincingly, who made the best argument, or who kept their promise. Only the final distribution of votes matters.',
+  'The payout schedule will remain visible. Read it carefully. The same result applies to every participant on the relevant side.'
+];
+const stories: Record<string, string> = {
+  mara: 'Maya is 29 and works in customer service for an insurance company. She is quiet, attentive and rarely speaks without thinking first. Her job has taught her to listen carefully, notice inconsistencies and deal with people who aren’t always telling the whole truth. She was recently laid off after her company restructured, and her savings are running out. She came to the game because the prize money could help her stay independent rather than move back in with her parents. She isn’t naturally distrustful, but she doesn’t give people her confidence easily.',
+  eli: 'Daniel is 34 and used to run a small events and photography business. He’s friendly, talkative and good at making strangers comfortable. His business slowly fell apart after a series of unpaid invoices and a partnership that ended badly. He now works in sales, but earns considerably less than he used to. He came hoping to make enough money to clear his remaining business debt and start again. Daniel enjoys being liked and knows how to persuade people, though sometimes he makes his circumstances sound better than they really are.',
+  june: 'Ryan is 27 and works as an automobile mechanic. He’s practical, impatient with complicated explanations and usually says exactly what he thinks. He had been saving to open his own repair shop, but a failed investment with an acquaintance cost him most of that money. He came to the game to recover some of his losses and get his plans moving again. Ryan doesn’t trust charm or elaborate arguments. He prefers judging people by what they do, although his own stubbornness can make him dismiss good advice.',
+  theo: 'Sarah is 31 and was a schoolteacher before leaving her job to care for her father after his health began to decline. She’s warm, patient and naturally good at understanding how people feel. Since her father’s recovery, she has been trying to return to work, but the gap in her employment has made that difficult. She came to the game because she needs money to support herself while rebuilding her career. Sarah dislikes confrontation and often tries to find common ground, but that doesn’t mean she always agrees with the people around her.',
+  ines: 'Alex is 30 and works as a freelance software developer. He’s relaxed, sarcastic and generally difficult to provoke. He takes an interest in people but rarely shares much about himself unless someone asks the right questions. After spending years working for clients, he recently decided to build a small software product of his own. It hasn’t earned enough to support him yet, and his savings are nearly gone. He came for the money because he needs time to make his idea work. Alex treats conversations almost like puzzles, but his detached attitude sometimes makes it difficult to tell whether he’s being sincere or simply enjoying the game.'
+};
 const money = (amount: number) => `${amount < 0 ? '−' : ''}$${Math.abs(amount).toLocaleString('en-US')}`;
 
 function payoutDialog() {
@@ -23,15 +40,22 @@ function shell(content: string) {
   app.querySelector('#close-payout')?.addEventListener('click', () => { app.querySelector('.story-overlay')?.remove(); });
   app.querySelectorAll<HTMLButtonElement>('[data-open-payout]').forEach(button => button.addEventListener('click', () => app.insertAdjacentHTML('beforeend', payoutDialog())));
 }
-function figuresMarkup() {
+function figuresMarkup(clickable = false) {
   const figures = [
-    '<path d="M24 52c-5-25 9-42 27-42s33 15 27 42l-8 8H32z"/><path d="M18 154c2-38 13-60 33-60s31 22 33 60z"/>',
-    '<path d="M22 54c-4-30 7-44 29-44s34 15 28 45l-7 7H29z"/><path d="M16 154c5-35 14-57 35-57s32 22 34 57z"/>',
-    '<path d="M21 51c-3-27 9-41 30-41s33 14 29 43l-8 10H29z"/><path d="M15 154c4-36 14-57 36-57s32 21 35 57z"/>',
-    '<path d="M22 52c-5-28 8-42 29-42 22 0 34 15 28 45l-8 8H30z"/><path d="M16 154c4-37 14-58 35-58s31 21 34 58z"/>',
-    '<path d="M23 52c-4-28 8-42 28-42 21 0 32 15 27 44l-7 8H30z"/><path d="M17 154c4-36 14-57 34-57 21 0 32 21 34 57z"/>'
+    '<path d="M18 154c2-38 13-60 33-60s31 22 33 60z"/>',
+    '<path d="M12 154c5-35 18-57 39-57s34 22 37 57z"/>',
+    '<path d="M17 154c4-36 13-57 34-57 22 0 31 21 33 57z"/>',
+    '<path d="M18 154c3-37 12-58 32-58s31 21 33 58z"/>',
+    '<path d="M13 154c5-36 17-57 37-57 21 0 34 21 37 57l-14-4H27z"/>'
   ];
-  return `<div class="room-art" aria-hidden="true"><svg class="neon-curve" viewBox="0 0 1000 170" preserveAspectRatio="none"><path d="M30 28 Q500 310 970 28"/></svg>${participants.slice(1).map((p,i)=>`<div class="figure figure-${i+1} ${speakerIndex===i?'is-speaking':''}"><svg viewBox="0 0 100 160" aria-hidden="true"><g fill="#09090a">${figures[i]}</g><ellipse cx="50" cy="59" rx="19" ry="24" fill="#0b0b0c"/><path d="M31 57q-2-28 19-29 21 2 20 27-8-8-17-9-11 10-22 11" fill="#080809"/></svg><span>${p.name}</span></div>`).join('')}</div>`;
+  const hair = [
+    'M29 58q-5-31 21-32 25 1 21 32l-5 20-5-11H38l-6 11z',
+    'M29 52q-3-27 21-28 24 2 21 28l-5 4q-3-10-8-12l-8 5-8-5q-6 1-9 12z',
+    'M30 51q-1-24 20-25 21 1 20 25l-6 3q-5-7-14-7-9 0-14 7z',
+    'M29 54q-4-28 21-29 25 1 21 29l-5 27-8-8-8-9-9 10-7 8z',
+    'M30 51q-2-25 20-26 22 1 21 26l-7 1q-2-9-9-12-8 8-20 8z'
+  ];
+  return `<div class="room-art" ${clickable?'':'aria-hidden="true"'}><svg class="neon-curve" viewBox="0 0 1000 170" preserveAspectRatio="none"><path d="M30 145 Q500 -20 970 145"/></svg>${participants.slice(1).map((p,i)=>{const content=`<svg viewBox="0 0 100 160" aria-hidden="true"><g fill="#09090a">${figures[i]}</g><ellipse cx="50" cy="59" rx="19" ry="24" fill="#0b0b0c"/><path d="${hair[i]}" fill="#080809"/></svg><span>${p.name}${phase==='profiles'&&storiesRead.has(p.id)?' · HEARD':''}</span>`;return clickable?`<button type="button" class="figure figure-${i+1} profile-figure" data-profile="${p.id}" aria-label="Read ${p.name}’s story">${content}</button>`:`<div class="figure figure-${i+1} ${phase==='discussion'&&speakerIndex===i?'is-speaking':''}">${content}</div>`;}).join('')}</div>`;
 }
 function render() {
   document.body.dataset.phase = phase;
@@ -40,6 +64,8 @@ function render() {
     app.querySelector('#start-game')?.addEventListener('click', () => { phase='opening'; render(); });
   } else if (phase === 'opening') renderOpening();
   else if (phase === 'instructions') renderInstructions();
+  else if (phase === 'host-intro') renderHostIntro();
+  else if (phase === 'profiles') renderProfiles();
   else if (phase === 'discussion') renderDiscussion();
   else if (phase === 'voting') renderVoting();
   else renderResults();
@@ -54,7 +80,18 @@ function renderOpening() {
 }
 function renderInstructions() {
   shell(`<section class="rules-screen"><header class="rules-header"><span>ONE OF YOU · SESSION 01</span><h1>Before we begin</h1></header><div class="rules-layout"><div class="rules-copy"><section><h2>01 / PARTICIPANTS</h2><p>Six players begin the game. Each starts with <b>$0</b>.</p></section><section><h2>02 / EACH ROUND</h2><p>The host presents a question or statement. Players discuss it, then every player casts a final vote: Agree or Disagree.</p></section><section><h2>03 / DISCUSSION</h2><p>During discussion, you may Agree, Challenge, Ask questions, or remain Silent.</p></section><section><h2>04 / BALANCES</h2><p>Earnings and losses accumulate across rounds. A balance of <b>−$100,000</b> means elimination.</p></section><section><h2>05 / OPEN DISCUSSION</h2><p>Players may tell the truth, lie, persuade, mislead, make promises, or remain silent. Final votes determine payouts.</p></section></div><section class="payout-rules"><h2>06 / PAYOUTS</h2><p>First round · six players</p><table><thead><tr><th>AGREE</th><th>DISAGREE</th><th>AGREE PAYOUT</th><th>DISAGREE PAYOUT</th></tr></thead><tbody><tr><td>6</td><td>0</td><td>+$1,000</td><td>—</td></tr><tr><td>5</td><td>1</td><td>$0</td><td>+$5,000</td></tr><tr><td>4</td><td>2</td><td>$0</td><td>+$10,000</td></tr><tr><td>3</td><td>3</td><td>+$2,000</td><td>+$2,000</td></tr><tr><td>2</td><td>4</td><td>+$20,000</td><td>−$20,000</td></tr><tr><td>1</td><td>5</td><td>+$50,000</td><td>−$30,000</td></tr><tr><td>0</td><td>6</td><td>—</td><td>−$10,000</td></tr></tbody></table></section></div><button class="rules-next" id="to-room" aria-label="Continue to the room">→</button></section>`);
-  app.querySelector('#to-room')?.addEventListener('click',()=>{phase='discussion';speakerIndex=0;render();});
+  app.querySelector('#to-room')?.addEventListener('click',()=>{phase='host-intro';hostLineIndex=0;render();});
+}
+function renderHostIntro() {
+  shell(`${figuresMarkup()}<div class="topbar"><div class="brand-mark">CHOOSE <span>—</span> SESSION 01</div><div class="round-indicator">THE HOST</div></div><span class="speaker-live is-live" aria-label="Game master is speaking"></span><section class="host-overlay"><div class="host-dialog"><p class="eyebrow">THE GAME MASTER</p><p class="host-line">“${hostLines[hostLineIndex]}”</p><div class="host-controls"><span>${String(hostLineIndex+1).padStart(2,'0')} / ${String(hostLines.length).padStart(2,'0')}</span><button class="button button-light" id="host-next">${hostLineIndex===hostLines.length-1?'Meet the others':'Continue'} <span>↗</span></button></div></div></section>`);
+  app.querySelector('#host-next')?.addEventListener('click',()=>{if(hostLineIndex<hostLines.length-1){hostLineIndex++;render();}else{phase='profiles';selectedProfile='';render();}});
+}
+function renderProfiles() {
+  const active=selectedProfile?participants.find(p=>p.id===selectedProfile):undefined;
+  shell(`${figuresMarkup(true)}<div class="topbar"><div class="brand-mark">CHOOSE <span>—</span> SESSION 01</div><div class="round-indicator">MEET THE OTHERS</div></div><section class="profile-intro"><p class="eyebrow">THE ROOM IS WAITING</p><h1>Meet the five participants.</h1><p>Select each silhouette to hear their story.</p><span class="story-progress">${storiesRead.size} / 5 STORIES HEARD</span>${storiesRead.size===5?'<button class="button button-light" id="start-round-one">Begin Round 1 <span>↗</span></button>':''}</section>${active?`<section class="profile-overlay" role="dialog" aria-modal="true" aria-labelledby="profile-name"><div class="profile-card"><p class="eyebrow">PARTICIPANT STORY</p><h2 id="profile-name">${active.name}</h2><p>${stories[active.id]}</p><button class="button button-light" id="close-profile">Back to the room <span>↗</span></button></div></section>`:''}`);
+  app.querySelectorAll<HTMLButtonElement>('[data-profile]').forEach(button=>button.addEventListener('click',()=>{selectedProfile=button.dataset.profile!;render();}));
+  app.querySelector('#close-profile')?.addEventListener('click',()=>{storiesRead.add(selectedProfile);selectedProfile='';render();});
+  app.querySelector('#start-round-one')?.addEventListener('click',()=>{phase='discussion';speakerIndex=0;render();});
 }
 function renderDiscussion() {
   const speaker=dialogue[speakerIndex]!;
