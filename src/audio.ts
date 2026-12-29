@@ -32,3 +32,5 @@ export function speak(who: string, key: string, text: string): Spoken {
   const e = env[who]?.[key]?.[1] ?? '';
   return { secs: e.length / 25 || text.length * .06, done, stop: () => { try { src?.stop(); } catch { /* not started */ } finish(); }, level: () => { if (!src || ended) return 0; const f = (ctx.currentTime - t0 + 0.02) * 25, i = Math.floor(f), a = +(e[i] ?? 0), b = +(e[i + 1] ?? 0); return (a + (b - a) * (f - i)) / 9; } };
 }
+/** how loud a real person is, 0 to 1. It only measures: the sound itself is played by src/voice.ts. */
+export function listen(s: MediaStream) { const a = ctx.createAnalyser(), b = new Float32Array(512); a.fftSize = 512; ctx.createMediaStreamSource(s).connect(a); return () => { a.getFloatTimeDomainData(b); let t = 0; for (const x of b) t += x * x; return Math.min(1, Math.max(0, Math.sqrt(t / 512) - .008) * 9); }; }

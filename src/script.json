@@ -93,6 +93,19 @@
   "ktheo": "Theo Lind. You were supposed to be watching the doors.",
   "kbea": "Bea Holloway. I don't think anybody's hungry any more.",
   "kwalt": "Walt Finch. There. Now you can sleep.",
-  "kyou_b": "You. I did wonder how long it would take."
+  "kyou_b": "You. I did wonder how long it would take.",
+  "o1": "Good evening. I don't know your names, and I'd rather not. You'll be numbers.",
+  "o2": "Talk as much as you like. You can lie, too. I never mind.",
+  "kp1": "Player one. You were the first to arrive. It's only polite.",
+  "kp2": "Player two. Nobody ever remembers who came second.",
+  "kp3": "Player three. I'm afraid that's you.",
+  "kp4": "Player four. They all seem very sure.",
+  "kp5": "Player five. Right in the middle, and nowhere to hide.",
+  "kp6": "Player six. I had such hopes for you.",
+  "kp7": "Player seven. It was supposed to be a lucky number.",
+  "kp8": "Player eight. The last one in. I did keep the chair warm.",
+  "f1_o": "Two of you. All that money. One last sentence.",
+  "won": "One of you agreed. One of you trusted them. Only one of you is leaving.",
+  "walk": "Everybody else has left. Then I suppose it's yours."
  }
 }

@@ -3,7 +3,19 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "scripts": { "dev": "vite", "build": "tsc -p . && vite build", "play": "node serve.mjs" },
-  "dependencies": { "three": "^0.180.0" },
-  "devDependencies": { "@types/three": "^0.180.0", "typescript": "~5.9.3", "vite": "^7.1.7" }
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p . && vite build",
+    "play": "node serve.mjs", "rooms": "wrangler dev --config server/wrangler.jsonc --port 8787 --ip 127.0.0.1", "rooms:deploy": "tsc -p server && wrangler deploy --config server/wrangler.jsonc"
+  },
+  "dependencies": {
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261225.1",
+    "@types/three": "^0.180.0",
+    "typescript": "~5.9.3",
+    "vite": "^7.1.7",
+    "wrangler": "^4.177.0"
+  }
 }
