@@ -1,0 +1,4 @@
+{ "version": "0.0.1", "configurations": [
+  { "name": "two-choices", "runtimeExecutable": "node", "runtimeArgs": ["node_modules/vite/bin/vite.js", "--port", "5199", "--strictPort"], "port": 5199 },
+  { "name": "finished-game", "runtimeExecutable": "node", "runtimeArgs": ["serve.mjs", "--no-window"], "port": 5210 }
+] }

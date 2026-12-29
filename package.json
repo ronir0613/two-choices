@@ -1,9 +1,9 @@
 {
-  "name": "one-of-you-prototype",
+  "name": "two-choices",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
-  "scripts": { "dev": "vite --host 0.0.0.0", "build": "tsc -b && vite build", "preview": "vite preview --host 0.0.0.0" },
+  "scripts": { "dev": "vite", "build": "tsc -p . && vite build", "play": "node serve.mjs" },
   "dependencies": { "three": "^0.180.0" },
   "devDependencies": { "@types/three": "^0.180.0", "typescript": "~5.9.3", "vite": "^7.1.7" }
 }

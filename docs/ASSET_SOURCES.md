@@ -1,5 +1,9 @@
-# Asset sources
+# Where things came from
 
-This first playable slice uses locally authored Three.js geometry for the room, table, chairs, seated placeholder figures, and tabletop items. No external model or texture files are downloaded, so there are no third-party model licences to redistribute. The muted bottle, food, and cap colours are material colors authored in `src/scene.ts`.
-
-The project is structured to allow a later local GLB character or prop replacement. Before importing third-party assets, inspect each preview, verify the exact asset licence, and record its author, repository, source path, and modifications here.
+| What | From |
+| --- | --- |
+| The seven people, the driver and the passenger (`public/m/*.glb`, `*.webp`) | Three Renderpeople scans: Carla, Claudia and Eric. `tools/people.py` and `tools/plates.py` cut them down; the game reshapes and recolours them. The packages had no licence text in them, so check Renderpeople's terms before you sell the game or share the models. |
+| The host's voice (`public/v`) | Made with Kokoro, by `tools/voices.py`. |
+| Sounds and music in the room (`public/a`) | Made from scratch by `tools/sound.py` and `tools/screams.py`. |
+| The taxi ride (`public/m/taxi.mp4`) | Drawn by `tools/taxi.ts`. The song on the radio is "When I reach, you reach back". |
+| The room, tables and everything on them | Drawn in code, in `src/stage.ts`. |

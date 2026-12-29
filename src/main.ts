@@ -1,125 +1,162 @@
-import './styles.css';
-import { dialogue, npcVotes, participants, payoutRules, statement, type Phase, type Vote } from './config';
-import { saveRound } from './history';
-import { calculatePayout } from './gameplay/payoutCalculator';
-
-const app = document.querySelector<HTMLElement>('#app')!;
-let phase: Phase = 'start';
-let speakerIndex = 0;
-let hostLineIndex = 0;
-let timer: number | undefined;
-let vote: Vote | null = null;
-let resultText = '';
-let selectedResponse = '';
-let responses: string[] = [];
-let openingTimer: number | undefined;
-const storiesRead = new Set<string>();
-let selectedProfile = '';
-const openingParagraph = 'Funny how quickly things change when you run out of options. I had spent the evening trying to win back money I’d already lost. Then came a message. No name. No explanation. Just an address and an offer. The contract was already signed. I understood the money. That was enough to make walking away feel impossible.';
-const hostLines = [
-  'Welcome. All six of you have signed the agreement. I will explain how this works.',
-  'Each of you begins with a balance of zero. Every round, I will present one statement. You may discuss it with the other participants for as long as you need.',
-  'When you are ready, each of you must make one final choice: Agree or Disagree.',
-  'Your payout is determined by the total number of votes on each side. It is not determined by who spoke most convincingly, who made the best argument, or who kept their promise. Only the final distribution of votes matters.',
-  'The payout schedule will remain visible. Read it carefully. The same result applies to every participant on the relevant side.'
-];
-const stories: Record<string, string> = {
-  mara: 'Maya is 29 and works in customer service for an insurance company. She is quiet, attentive and rarely speaks without thinking first. Her job has taught her to listen carefully, notice inconsistencies and deal with people who aren’t always telling the whole truth. She was recently laid off after her company restructured, and her savings are running out. She came to the game because the prize money could help her stay independent rather than move back in with her parents. She isn’t naturally distrustful, but she doesn’t give people her confidence easily.',
-  eli: 'Daniel is 34 and used to run a small events and photography business. He’s friendly, talkative and good at making strangers comfortable. His business slowly fell apart after a series of unpaid invoices and a partnership that ended badly. He now works in sales, but earns considerably less than he used to. He came hoping to make enough money to clear his remaining business debt and start again. Daniel enjoys being liked and knows how to persuade people, though sometimes he makes his circumstances sound better than they really are.',
-  june: 'Ryan is 27 and works as an automobile mechanic. He’s practical, impatient with complicated explanations and usually says exactly what he thinks. He had been saving to open his own repair shop, but a failed investment with an acquaintance cost him most of that money. He came to the game to recover some of his losses and get his plans moving again. Ryan doesn’t trust charm or elaborate arguments. He prefers judging people by what they do, although his own stubbornness can make him dismiss good advice.',
-  theo: 'Sarah is 31 and was a schoolteacher before leaving her job to care for her father after his health began to decline. She’s warm, patient and naturally good at understanding how people feel. Since her father’s recovery, she has been trying to return to work, but the gap in her employment has made that difficult. She came to the game because she needs money to support herself while rebuilding her career. Sarah dislikes confrontation and often tries to find common ground, but that doesn’t mean she always agrees with the people around her.',
-  ines: 'Alex is 30 and works as a freelance software developer. He’s relaxed, sarcastic and generally difficult to provoke. He takes an interest in people but rarely shares much about himself unless someone asks the right questions. After spending years working for clients, he recently decided to build a small software product of his own. It hasn’t earned enough to support him yet, and his savings are nearly gone. He came for the money because he needs time to make his idea work. Alex treats conversations almost like puzzles, but his detached attitude sometimes makes it difficult to tell whether he’s being sincere or simply enjoying the game.'
-};
-const money = (amount: number) => `${amount < 0 ? '−' : ''}$${Math.abs(amount).toLocaleString('en-US')}`;
-
-function payoutDialog() {
-  return `<div class="story-overlay" role="dialog" aria-modal="true" aria-labelledby="payout-title"><div class="story-dialog payout-dialog"><button class="dialog-close" id="close-payout" aria-label="Close payout schedule">×</button><p class="eyebrow">SESSION 01 / ROUND 01</p><h2 id="payout-title">Payout schedule</h2><p class="dialog-copy">Payouts apply individually to every player on their side.</p><div class="table-scroll"><table><thead><tr><th>Agree</th><th>Disagree</th><th>Agree payout</th><th>Disagree payout</th></tr></thead><tbody>${[['6','0','+$1,000','—'],['5','1','$0','+$5,000'],['4','2','$0','+$10,000'],['3','3','+$2,000','+$2,000'],['2','4','+$20,000','−$20,000'],['1','5','+$50,000','−$30,000'],['0','6','—','−$10,000']].map(row=>`<tr>${row.map(x=>`<td>${x}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="rule-detail">Balances carry between rounds. A balance of −$100,000 means elimination.</p></div></div>`;
+import './style.css'; import S from './script.json'; import { PEOPLE, SEVEN, TRAITS, ENDS_OF, TEST, marked, type Nature, type Trait } from './people'; import * as R from './rules'; import { Stage, INKS, FONT, PAPER, FASTER, over as onto } from './stage'; import type { Act } from './ink';
+import { cry, deafen, loadAudio, mix, sfx, speak, suspend, volume, wake, type Spoken } from './audio';
+const ui = document.getElementById('ui')!, lines = S.host as Record<string, string>, stage = new Stage(document.getElementById('view')!), KEY = 'tc-save-4';
+const h = (tag: string, cls = '', html = '', on?: () => void) => { const e = document.createElement(tag); if (cls) e.className = cls; e.innerHTML = html; if (on) e.addEventListener('click', on); if (tag === 'button') (e as HTMLButtonElement).type = 'button'; return e; };
+const word = (v: R.Vote) => (v === 'A' ? 'Agree' : 'Disagree'), chip = (v: R.Vote) => `<span class="v ${v}">${word(v)}</span>`, first = (n: R.Who) => (n === 'you' ? 'You' : PEOPLE[n].name.split(' ')[0]), pick = <X>(a: X[]) => a[Math.floor(Math.random() * a.length)];
+const plain: Nature = { kind: 3, honest: 3, brave: 3, calm: 3, trusting: 3 }, endings = (): string[] => (JSON.parse(localStorage.getItem('tc-ends') ?? '[]') as string[]).filter((e) => e in ENDS);
+let g = R.newGame(plain), start = g, asking: ((x: string) => void) | null = null, spoken: Spoken | null = null, paused = false, open = 'rules';
+/** nobody knows what being out means, until it happens */
+const bled = () => g.gone.length > 0, round_ = () => g.gone.length + 1;
+// ---------------------------------------------------------------- settings
+const set = Object.assign({ voice: 1, music: .7, sfx: .85, size: 1, still: matchMedia('(prefers-reduced-motion: reduce)').matches }, JSON.parse(localStorage.getItem('tc-set') ?? '{}'));
+let film: HTMLVideoElement | null = null;
+const apply = () => { if (film) film.volume = Math.max(set.music, set.sfx) ** 2; volume('voice', set.voice); volume('music', set.music); volume('sfx', set.sfx); document.documentElement.style.setProperty('--k', String(set.size)); stage.still = set.still; localStorage.setItem('tc-set', JSON.stringify(set)); };
+// ---------------------------------------------------------------- the few things ever on screen
+const edge = h('div', 'edge'), tag = h('div', 'tag'), todo = h('div', 'todo'), marks = h('div', 'marks'), hots = h('div'), black = h('div', 'black'), sub = h('div', 'sub host'), skip = h('button', 'skip', 'Skip (Space)', () => spoken?.stop()), note = h('button', 'note', 'Notebook (N)', () => book());
+sub.setAttribute('aria-live', 'polite'); todo.setAttribute('role', 'status'); for (const e of [edge, marks, tag, todo, sub, hots, note, black, skip]) { e.hidden = true; ui.append(e); } marks.hidden = hots.hidden = edge.hidden = false;
+function hud() { const n = g.here.length + 1; tag.hidden = note.hidden = false; tag.innerHTML = R.last(g) ? '<b>The last sentence</b><span>$6 million on the table</span>' : `<b>Round ${round_()}</b><span>${bled() ? `${n} alive. $${g.gone.length} million on the table` : `${n} people`}</span>`; }
+/** one line that always says what to do now */
+function tell(t: string, small = '', cls = '') { todo.className = 'todo ' + cls; todo.innerHTML = t ? `<b>${t}</b>${small ? `<span>${small}</span>` : ''}` : ''; todo.hidden = !t; }
+/** the more danger you're in, the darker the edges and the faster the heart */
+let beat = () => {}, rate = 0; function nerve(x: number) { edge.style.setProperty('--d', String(x)); edge.classList.toggle('you', x > .55); const k = x < .05 ? 0 : Math.round((.75 + x * .75) * 10) / 10; if (k === rate) return; rate = k; beat(); beat = k ? sfx('heart', .2 + x * .5, k, true) : () => {}; }
+async function say(key: string) { spoken?.stop(); const s = (spoken = speak('host', key, lines[key])); sub.innerHTML = `<p>${lines[key]}</p>`; sub.hidden = skip.hidden = false; await s.done; if (spoken === s) { skip.hidden = true; await stage.wait(.3); } }
+const hush = () => { sub.hidden = true; }, plates = () => { for (const n of g.here) stage.name(n, first(n), ''); };
+const ask = () => new Promise<string>((r) => { asking = (x) => { asking = null; r(x); }; (window as any).__ask = asking; }), answer = (x: string) => () => { sfx('tick', .7); const a = asking; asking = null; (window as any).__ask = null; a?.(x); };
+type Box = { a: { x: number; y: number }; b: { x: number; y: number } };
+const frames = new Set<() => void>(); stage.frame = () => frames.forEach((f) => f());
+const clear = () => { hots.innerHTML = marks.innerHTML = ''; frames.clear(); tell(''); };
+function hot(id: string, label: string, place: () => Box, cls = '') { const b = h('button', 'hot ' + cls, `<span>${label}</span>`, answer(id)); b.style.position = 'fixed'; b.dataset.id = id; b.setAttribute('aria-label', label); const f = () => { const { a, b: c } = place(); b.style.left = Math.min(a.x, c.x) + 'px'; b.style.top = Math.min(a.y, c.y) + 'px'; b.style.width = Math.abs(c.x - a.x) + 'px'; b.style.height = Math.abs(c.y - a.y) + 'px'; }; f(); frames.add(f); hots.append(b); return b; }
+/** something written above somebody's head */
+function mark(n: R.Npc, html: string, cls = '') { const d = h('div', 'mark ' + cls, html), f = () => { const { a, b } = stage.spotSeat(n); d.style.left = (a.x + b.x) / 2 + 'px'; d.style.top = Math.min(a.y, b.y) + 'px'; }; f(); frames.add(f); marks.append(d); return d; }
+// ---------------------------------------------------------------- the notebook
+const pips = (n: Nature) => `<dl class="traits">${TRAITS.map((t: Trait) => `<div><dt>${ENDS_OF[t][0]}</dt><dd role="img" aria-label="${n[t]} out of 5, from ${ENDS_OF[t][0]} to ${ENDS_OF[t][1]}">${[1, 2, 3, 4, 5].map((i) => `<i class="${i === n[t] ? 'on' : ''}"></i>`).join('')}</dd><dt>${ENDS_OF[t][1]}</dt></div>`).join('')}</dl>`;
+const MIND = { 'likes you': 'up', 'does not like you': 'down', 'is not sure about you': '' };
+function past(n: R.Who) { const l = g.log.filter((r) => r.votes[n]); return l.length ? `<h3>${n === 'you' ? 'What you did' : 'So far'}</h3><table class="past"><thead><tr><th>Sentence</th><th>Pressed</th><th>Pointed at</th></tr></thead><tbody>${l.map((r) => `<tr><td>${lines[r.s]}</td><td>${chip(r.votes[n]!)}</td><td>${r.points[n] ? (r.points[n] === 'you' && n !== 'you' ? '<b>You</b>' : first(r.points[n]!)) : r.danger.includes(n) ? 'Was in danger' : ''}</td></tr>`).join('')}</tbody></table>` : ''; }
+function leaf(p: string) {
+  if (p === 'rules') return `<header class="plain"><h2>How to play</h2><p>${bled() ? 'Stay alive until two are left.' : 'Stay in until two are left.'}</p></header><ol class="how"><li>A sentence is read out.</li><li>Press Agree or Disagree. It's secret.</li><li>The bigger side is safe. The smaller side is in danger.</li><li>If you're safe, point at somebody in danger.</li><li>Whoever gets the most fingers is ${bled() ? 'shot' : 'out'}.</li></ol><h3>What helps</h3><ul class="tips"><li>Some nod or shake their heads. Liars may fake it.</li><li>In danger? Look at somebody who likes you.</li><li>Press against your own test, and they trust you less.</li></ul>`;
+  if (p === 'you') return `<header class="plain"><h2>You</h2><p>This is what your test says. Everybody here has read it.</p></header>${pips(g.me)}${past('you')}`;
+  const n = p as R.Npc, x = PEOPLE[n], dead = g.gone.includes(n), m = R.mind(g, n), k = INKS[n]; return `<header style="--c:${k.back};color:${onto(k.back)}"><h2>${x.name}</h2><p>${x.job}</p></header>${dead ? `<p class="shot">Shot in round ${g.gone.indexOf(n) + 1}</p>` : ''}<p class="bio">${x.bio}</p>${pips(x.nature)}<p class="way">${x.points}</p>${dead ? '' : `<p class="mind ${MIND[m]}">${first(n)} ${m}.</p>`}${past(n)}`;
 }
-function shell(content: string) {
-  app.innerHTML = `${content}${document.querySelector('.story-overlay') ? payoutDialog() : ''}`;
-  app.querySelector('#close-payout')?.addEventListener('click', () => { app.querySelector('.story-overlay')?.remove(); });
-  app.querySelectorAll<HTMLButtonElement>('[data-open-payout]').forEach(button => button.addEventListener('click', () => app.insertAdjacentHTML('beforeend', payoutDialog())));
+function book() {
+  const tabs = () => [['rules', 'How to play', ''], ['you', 'You', ''], ...R.SEVEN.map((n) => [n, first(n), g.gone.includes(n) ? 'Dead' : ''])].map(([id, l, s]) => `<button data-p="${id}" aria-current="${open === id}" class="${s ? 'dead' : id in INKS ? '' : 'top'}" ${id in INKS && !s ? `style="--c:${INKS[id as R.Npc].back};color:${onto(INKS[id as R.Npc].back)}"` : ''}><span>${l}</span>${s ? `<small>${s}</small>` : ''}</button>`).join('');
+  sfx('paper', .7); overlay(`<div class="notes" role="dialog" aria-label="Notebook"><nav aria-label="Pages">${tabs()}</nav><article tabindex="0"></article><button class="btn shutit" data-close>Close</button></div>`); const nav = over!.querySelector('nav')!, art = over!.querySelector('article')!, turn = () => { art.innerHTML = leaf(open); art.scrollTop = 0; nav.innerHTML = tabs(); }; turn(); nav.querySelector<HTMLElement>('[aria-current=true]')?.focus();
+  nav.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-p]'); if (!b) return; open = b.dataset.p!; sfx('paper', .5); turn(); nav.querySelector<HTMLElement>('[aria-current=true]')?.focus(); });
 }
-function figuresMarkup(clickable = false) {
-  const figures = [
-    '<path d="M18 154c2-38 13-60 33-60s31 22 33 60z"/>',
-    '<path d="M12 154c5-35 18-57 39-57s34 22 37 57z"/>',
-    '<path d="M17 154c4-36 13-57 34-57 22 0 31 21 33 57z"/>',
-    '<path d="M18 154c3-37 12-58 32-58s31 21 33 58z"/>',
-    '<path d="M13 154c5-36 17-57 37-57 21 0 34 21 37 57l-14-4H27z"/>'
-  ];
-  const hair = [
-    'M29 58q-5-31 21-32 25 1 21 32l-5 20-5-11H38l-6 11z',
-    'M29 52q-3-27 21-28 24 2 21 28l-5 4q-3-10-8-12l-8 5-8-5q-6 1-9 12z',
-    'M30 51q-1-24 20-25 21 1 20 25l-6 3q-5-7-14-7-9 0-14 7z',
-    'M29 54q-4-28 21-29 25 1 21 29l-5 27-8-8-8-9-9 10-7 8z',
-    'M30 51q-2-25 20-26 22 1 21 26l-7 1q-2-9-9-12-8 8-20 8z'
-  ];
-  return `<div class="room-art" ${clickable?'':'aria-hidden="true"'}><svg class="neon-curve" viewBox="0 0 1000 170" preserveAspectRatio="none"><path d="M30 145 Q500 -20 970 145"/></svg>${participants.slice(1).map((p,i)=>{const content=`<svg viewBox="0 0 100 160" aria-hidden="true"><g fill="#09090a">${figures[i]}</g><ellipse cx="50" cy="59" rx="19" ry="24" fill="#0b0b0c"/><path d="${hair[i]}" fill="#080809"/></svg><span>${p.name}${phase==='profiles'&&storiesRead.has(p.id)?' · HEARD':''}</span>`;return clickable?`<button type="button" class="figure figure-${i+1} profile-figure" data-profile="${p.id}" aria-label="Read ${p.name}’s story">${content}</button>`:`<div class="figure figure-${i+1} ${phase==='discussion'&&speakerIndex===i?'is-speaking':''}">${content}</div>`;}).join('')}</div>`;
+const keep = () => localStorage.setItem(KEY, JSON.stringify({ g: start }));
+let over: HTMLElement | null = null, back: HTMLElement | null = null;
+function overlay(html: string) { shut(); back = document.activeElement as HTMLElement; over = h('div', 'sheet', html); ui.append(over); over.addEventListener('click', (e) => { if (e.target === over || (e.target as HTMLElement).closest('[data-close]')) shut(); }); for (const c of [...ui.children] as HTMLElement[]) if (c !== over) c.inert = true; over.querySelector<HTMLElement>('button, input')?.focus(); }
+function shut() { if (!over) return; over.remove(); over = null; for (const c of [...ui.children] as HTMLElement[]) c.inert = false; back?.focus?.({ preventScroll: true }); if (paused) { paused = stage.paused = false; void suspend(false); void film?.play().catch(() => {}); } }
+const knobs = () => `${[['voice', 'Host'], ['music', 'Music'], ['sfx', 'Sounds']].map(([k, l]) => `<label>${l}<input type="range" min="0" max="1" step=".05" value="${set[k as 'voice']}" data-k="${k}"></label>`).join('')}<label>Text size<input type="range" min=".85" max="1.5" step=".05" value="${set.size}" data-k="size"></label><label>Keep camera still<input type="checkbox" data-k="still" ${set.still ? 'checked' : ''}></label>`;
+const turnable = () => over!.addEventListener('input', (e) => { const i = e.target as HTMLInputElement; (set as any)[i.dataset.k!] = i.type === 'checkbox' ? i.checked : +i.value; apply(); });
+function pause() { paused = stage.paused = true; void suspend(true); film?.pause(); overlay(`<div class="menu" role="dialog" aria-label="Paused"><h2>Paused</h2>${knobs()}<div class="row"><button class="btn" data-close>Back to the game</button><button class="btn quiet" data-quit>Quit to menu</button></div></div>`); turnable(); over!.querySelector('[data-quit]')!.addEventListener('click', () => location.reload()); }
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { over ? shut() : ui.querySelector('.title, .logo') || pause(); return; } if (over) { if (e.key.toLowerCase() === 'n' && over.querySelector('.notes')) shut(); return; } if (e.repeat) return;
+  if (e.key === ' ' && spoken && !skip.hidden) { e.preventDefault(); spoken.stop(); return; } if (/^Arrow(Up|Down)$/.test(e.key) && ui.querySelector('.title')) { const a = [...ui.querySelectorAll<HTMLElement>('.title nav button')], i = a.indexOf(document.activeElement as HTMLElement); e.preventDefault(); a[(i + (e.key === 'ArrowDown' ? 1 : a.length - (i < 0 ? 0 : 1))) % a.length].focus(); return; } const k = e.key.toLowerCase(), click = (q: string) => ui.querySelector<HTMLElement>(q)?.click();
+  if (k === 'n' && !note.hidden && !black.classList.contains('on')) book(); else if (k === 'a') click('.hot[data-id="A"]'); else if (k === 'd') click('.hot[data-id="D"]'); else if (/^[1-9]$/.test(k)) (ui.querySelectorAll<HTMLElement>('.form .say, .hot.who')[+k - 1])?.click();
+});
+// ---------------------------------------------------------------- the screen on your table
+function page(blank = false) { stage.page.redo((c) => { c.fillStyle = '#0c0d12'; c.fillRect(0, 0, 1536, 512); if (blank) return; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = PAPER; let f = 156; const w = lines[g.s].split(' '), at = Math.ceil(w.length / 2), l = [w.slice(0, at).join(' '), w.slice(at).join(' ')]; do { f -= 4; c.font = `700 ${f}px ${FONT}`; } while (Math.max(...l.map((x) => c.measureText(x).width)) > 1400); l.forEach((x, i) => c.fillText(x, 768, 262 + (i - .5) * f * 1.14)); }); }
+// ---------------------------------------------------------------- fifteen questions, and nobody reads them to you
+async function test(): Promise<Nature> {
+  stage.lamps(0); stage.labels(false); stage.say(''); page(true); black.hidden = false; black.classList.add('on'); await stage.formView(.01); mix('form'); await stage.wait(.9); black.classList.remove('on'); sfx('lamp', 1, .8); await stage.lamp('you', 1); await stage.wait(1.1); black.hidden = true;
+  const last: number[] | null = JSON.parse(localStorage.getItem('tc-test') ?? 'null'), f = h('div', 'form'); f.setAttribute('role', 'group'); ui.append(f); const show = (html: string) => { f.innerHTML = html; for (const b of f.querySelectorAll<HTMLElement>('[data-id]')) b.addEventListener('click', answer(b.dataset.id!)); f.querySelector<HTMLElement>('h2')!.focus({ preventScroll: true }); return ask(); }; let a: number[] = [];
+  const how = await show(`<h2 tabindex="-1">Before you sit with the others</h2><p>Fifteen questions. Pick what you would really do. The others will read your answers.</p><div class="row"><button class="btn" data-id="go">Start</button>${last ? '<button class="btn quiet" data-id="same">Use my last answers</button>' : ''}</div>`);
+  if (how === 'same' && last) a = last; else for (let i = 0; i < 15;) { const [q, opts] = TEST[i], x = await show(`<div class="bar" role="img" aria-label="Question ${i + 1} of 15">${TEST.map((_, j) => `<i class="${j < i ? 'done' : j === i ? 'now' : ''}"></i>`).join('')}</div><h2 tabindex="-1">${q}</h2>${opts.map((o, j) => `<button class="say ${a[i] === j ? 'was' : ''}" data-id="q${j}"><b>${j + 1}</b>${o}</button>`).join('')}<div class="foot"><span>${i + 1} of 15</span>${i ? '<button class="link" data-id="back">Back</button>' : ''}</div>`); if (x === 'back') i--; else { a[i] = +x[1]; i++; } }
+  localStorage.setItem('tc-test', JSON.stringify(a)); const me = marked(a); await show(`<h2 tabindex="-1">This is you</h2>${pips(me)}<div class="row"><button class="btn" data-id="ok">Hand it in</button></div>`);
+  f.remove(); sfx('paper', .8); await stage.lamp('you', 0); sfx('lamp', .8, .7); await stage.wait(.8); return me;
 }
-function render() {
-  document.body.dataset.phase = phase;
-  if (phase === 'start') {
-    shell('<section class="start-screen"><button class="start-word" id="start-game">START</button></section>');
-    app.querySelector('#start-game')?.addEventListener('click', () => { phase='opening'; render(); });
-  } else if (phase === 'opening') renderOpening();
-  else if (phase === 'instructions') renderInstructions();
-  else if (phase === 'host-intro') renderHostIntro();
-  else if (phase === 'profiles') renderProfiles();
-  else if (phase === 'discussion') renderDiscussion();
-  else if (phase === 'voting') renderVoting();
-  else renderResults();
+// ---------------------------------------------------------------- the lights come on, one person at a time
+const HELLO: [R.Npc, Act, string?][] = [['nia', 'slam'], ['damian', 'tie'], ['leo', 'eat'], ['zara', 'count'], ['kai', 'phone'], ['dana', 'slump'], ['maya', 'near']];
+async function meet() {
+  let cut = false; const w = (s: number) => (cut ? Promise.resolve() : stage.wait(s)), all = h('button', 'skip all', 'Skip introductions', () => { cut = true; spoken?.stop(); }); ui.append(all); plates(); await stage.table(1.2); mix('table'); stage.labels(true); const talk = async (k: string) => { if (!cut) await say(k); };
+  await w(.8); for (const [n, a] of HELLO) { void stage.lamp(n, 1); if (cut) continue; sfx('lamp', .9, .9 + Math.random() * .16); await w(.25); stage.act(n, a); const m = mark(n, `<b>${PEOPLE[n].name}</b><span>${PEOPLE[n].job}</span>`, 'who'); await w(1.9); m.remove(); } clear(); void stage.lamp('you', 1); if (!cut) sfx('lamp', 1, .8); await w(.8);
+  // the rules, said once and shown once
+  const how = h('ol', 'steps'); if (!cut) ui.append(how); const step = (t: string) => { how.append(h('li', '', t)); }; stage.mood(.78); await talk('h1'); if (!cut) step('Press Agree or Disagree'); await talk('h2'); if (!cut) { step('The smaller side is in danger'); const D = ['maya', 'dana']; for (const n of R.SEVEN) { stage.vote(n, D.includes(n) ? 'D' : 'A'); sfx('press', .4, .9 + Math.random() * .2); await w(.12); } } await talk('h3'); if (!cut) { step('The safe side points. Whoever gets the most fingers is out'); for (const n of ['nia', 'kai', 'zara', 'damian', 'leo'] as R.Npc[]) { stage.aim(n, n === 'kai' ? 'maya' : 'dana'); sfx('lift', .7); await w(.25); } } await talk('h4'); stage.lower(); for (const n of R.SEVEN) stage.vote(n, null); plates(); await w(.4); how.remove(); hud(); await talk('h5'); await talk('h6'); hush(); all.remove(); clear();
 }
-function renderOpening() {
-  clearInterval(openingTimer);
-  shell('<section class="writing-opening" aria-label="Opening story"><div class="story-lines"><p class="story-paragraph"></p></div><button class="story-skip" id="skip-intro">Skip intro</button></section>');
-  const paragraph=app.querySelector<HTMLElement>('.story-paragraph')!;
-  let index=0;
-  openingTimer=window.setInterval(()=>{index++;paragraph.textContent=openingParagraph.slice(0,index);if(index>=openingParagraph.length){clearInterval(openingTimer);openingTimer=window.setTimeout(()=>{phase='instructions';render();},900);}},25);
-  app.querySelector('#skip-intro')?.addEventListener('click',()=>{clearInterval(openingTimer);phase='instructions';render();});
+// ---------------------------------------------------------------- a round
+/** what their body does when it's bad */
+const fear = (n: R.Npc): Act => { const t = PEOPLE[n].nature; return t.brave <= 2 ? 'cover' : t.calm <= 2 ? 'slam' : t.kind >= 4 ? 'gasp' : t.calm >= 4 ? 'back' : 'face'; };
+async function button(): Promise<R.Vote> {
+  const at = (x: R.Vote) => () => { const c = stage.spot(stage.push[x].g), k = innerHeight * .09; return { a: { x: c.x - k * 1.25, y: c.y - k }, b: { x: c.x + k * 1.25, y: c.y + k * .62 } }; }; hot('A', 'Agree (A)', at('A'), 'press'); hot('D', 'Disagree (D)', at('D'), 'press'); const v = (await ask()) as R.Vote; hots.innerHTML = ''; frames.clear(); await stage.hit(v, () => sfx('press', 1)); return v;
 }
-function renderInstructions() {
-  shell(`<section class="rules-screen"><header class="rules-header"><span>ONE OF YOU · SESSION 01</span><h1>Before we begin</h1></header><div class="rules-layout"><div class="rules-copy"><section><h2>01 / PARTICIPANTS</h2><p>Six players begin the game. Each starts with <b>$0</b>.</p></section><section><h2>02 / EACH ROUND</h2><p>The host presents a question or statement. Players discuss it, then every player casts a final vote: Agree or Disagree.</p></section><section><h2>03 / DISCUSSION</h2><p>During discussion, you may Agree, Challenge, Ask questions, or remain Silent.</p></section><section><h2>04 / BALANCES</h2><p>Earnings and losses accumulate across rounds. A balance of <b>−$100,000</b> means elimination.</p></section><section><h2>05 / OPEN DISCUSSION</h2><p>Players may tell the truth, lie, persuade, mislead, make promises, or remain silent. Final votes determine payouts.</p></section></div><section class="payout-rules"><h2>06 / PAYOUTS</h2><p>First round · six players</p><table><thead><tr><th>AGREE</th><th>DISAGREE</th><th>AGREE PAYOUT</th><th>DISAGREE PAYOUT</th></tr></thead><tbody><tr><td>6</td><td>0</td><td>+$1,000</td><td>—</td></tr><tr><td>5</td><td>1</td><td>$0</td><td>+$5,000</td></tr><tr><td>4</td><td>2</td><td>$0</td><td>+$10,000</td></tr><tr><td>3</td><td>3</td><td>+$2,000</td><td>+$2,000</td></tr><tr><td>2</td><td>4</td><td>+$20,000</td><td>−$20,000</td></tr><tr><td>1</td><td>5</td><td>+$50,000</td><td>−$30,000</td></tr><tr><td>0</td><td>6</td><td>—</td><td>−$10,000</td></tr></tbody></table></section></div><button class="rules-next" id="to-room" aria-label="Continue to the room">→</button></section>`);
-  app.querySelector('#to-room')?.addEventListener('click',()=>{phase='host-intro';hostLineIndex=0;render();});
+async function choose(who: R.Npc[], label: (n: R.Npc) => string) { for (const n of R.SEVEN) if (who.includes(n)) hot(n, first(n), () => stage.spotSeat(n), 'who').setAttribute('aria-label', label(n)); const n = (await ask()) as R.Npc; hots.innerHTML = ''; frames.clear(); return n; }
+async function round(): Promise<R.End | null> {
+  start = structuredClone(g); keep(); stage.lower(); stage.stare = null; stage.numb = false; for (const n of g.here) { stage.vote(n, null); void stage.lamp(n, 1); } void stage.lamp('you', 1); plates(); hud(); nerve(bled() ? .1 : 0); stage.stress = g.gone.length / 6; stage.thirst(g.gone.length / 6); stage.mood(.9); mix('table'); page(true); stage.steady = false; const final = R.last(g);
+  if (final) { await say('f1'); page(); stage.say(lines.s7); await say('s7'); await say('f2'); } else { await say('r' + g.gone.length); page(); stage.say(lines[g.s]); await say(g.s); } hush();
+  const votes = final ? { [g.here[0]]: R.lastVote(g) } : R.ballot(g);
+  // some of them can't keep it off their faces. Some of them want you to see it.
+  if (!final) { const show = [...g.here].sort(() => Math.random() - .5).slice(0, Math.min(3, g.here.length - 1)); for (const n of show) { const t = PEOPLE[n].nature.honest, lie = Math.random() < (t === 1 ? .7 : t === 2 ? .45 : 0); stage.act(n, (votes[n] === 'A') !== lie ? 'nod' : 'no'); await stage.wait(.7); } }
+  stage.say(''); void stage.voteView(1.3); tell(final ? 'Agree or disagree?' : 'Press Agree or Disagree', final ? 'Both disagree: both go home. One agrees: that one takes it all. Both agree: both shot.' : 'You want to be on the bigger side.'); nerve(final ? .8 : bled() ? .3 : .1); const you = await button(); tell(''); stage.act(g.here[0], 'press'); for (const n of g.here) { setTimeout(() => stage.act(n, 'press'), Math.random() * 500); } await stage.wait(1.1);
+  stage.steady = true; await stage.table(1); mix('count'); stage.mood(.7); if (final) { const n = g.here[0]; await stage.wait(1.6); stage.vote(n, votes[n]!); sfx('press', 1, .8); await stage.wait(1.4); const e = R.ending(you, votes[n]!); await say(e); return e; }
+  const r = R.count(g, you, votes), d = r.danger, all = d.length === g.here.length + 1, inD = d.includes('you'); for (const n of [...g.here].sort(() => Math.random() - .5)) { stage.vote(n, votes[n]!); sfx('press', .55, votes[n] === 'A' ? 1.1 : .85); await stage.wait(.32); } await stage.wait(.5);
+  if (all) await say(new Set(Object.values(r.votes)).size === 1 ? 'all' : 'even'); else { await say(you === 'A' === !inD ? 'sideA' : 'sideD'); if (d.length === 1) await say('lone'); } hush();
+  const them = d.filter((n): n is R.Npc => n !== 'you'); for (const n of g.here) if (!d.includes(n)) void stage.lamp(n, .42, .5); if (!inD) void stage.lamp('you', .42, .5); sfx('lamp', .7, .8); for (const n of them) setTimeout(() => stage.act(n, fear(n)), Math.random() * 500); nerve(inD ? (bled() ? .85 : .6) : .25); await stage.wait(.7);
+  let at = g.here[0]; if (all) { tell('Nobody is safe. Point at somebody', `The most pointed-at person is ${bled() ? 'shot' : 'out'}.`, 'bad'); at = await choose(g.here, (n) => `Point at ${first(n)}`); } else if (!inD) { tell('You are safe. Point at somebody in danger', '', 'good'); at = await choose(them, (n) => `Point at ${first(n)}`); } else if (them.length) { tell('You are in danger. Look at somebody who is safe', 'If they like you, they may point at somebody else.', 'bad'); at = await choose(g.here.filter((n) => !d.includes(n)), (n) => `Look at ${first(n)}`); }
+  clear(); const tally = R.point(g, r, at), seen: Partial<Record<R.Who, number>> = {}, badge: Partial<Record<R.Who, HTMLElement>> = {}; await say('point'); hush();
+  const put = (a: R.Who) => { const w = r.points[a]; if (!w) return false; seen[w] = (seen[w] ?? 0) + 1; if (w === 'you') { tell(`${seen.you} pointing at you`, '', 'bad'); nerve(1); } else { const b = (badge[w] ??= mark(w, '', 'count')); b.innerHTML = `<b>${seen[w]}</b>`; } if (a !== 'you') stage.aim(a, w); sfx('lift', 1, .9 + seen[w]! * .08); return true; };
+  if (put('you')) await stage.wait(.7); for (const a of R.ORDER) if (put(a)) await stage.wait(.62); await stage.wait(.9); const out = r.out!, top = tally[out] ?? 0; if (d.filter((w) => (tally[w] ?? 0) === top).length > 1) await say('tie');
+  tell(''); if (await execute(out)) return 'shot'; R.kill(g, out); R.choose(g); return null;
 }
-function renderHostIntro() {
-  shell(`${figuresMarkup()}<div class="topbar"><div class="brand-mark">CHOOSE <span>—</span> SESSION 01</div><div class="round-indicator">THE HOST</div></div><span class="speaker-live is-live" aria-label="Game master is speaking"></span><section class="host-overlay"><div class="host-dialog"><p class="eyebrow">THE GAME MASTER</p><p class="host-line">“${hostLines[hostLineIndex]}”</p><div class="host-controls"><span>${String(hostLineIndex+1).padStart(2,'0')} / ${String(hostLines.length).padStart(2,'0')}</span><button class="button button-light" id="host-next">${hostLineIndex===hostLines.length-1?'Meet the others':'Continue'} <span>↗</span></button></div></div></section>`);
-  app.querySelector('#host-next')?.addEventListener('click',()=>{if(hostLineIndex<hostLines.length-1){hostLineIndex++;render();}else{phase='profiles';selectedProfile='';render();}});
+// ---------------------------------------------------------------- somebody is out
+/** the lights go out in the same instant as the shot */
+async function shot(times = 1, dark = () => {}, long = 3) { spoken?.stop(); hush(); clear(); black.hidden = false; black.classList.add('on'); mix('dead'); nerve(0); for (let i = 0; i < times; i++) { sfx('gun', 1, i ? .94 + Math.random() * .1 : 1); setTimeout(() => sfx('splat', .75, .9 + Math.random() * .2), FASTER ? 0 : 190); if (i < times - 1) await stage.wait(.75); } tag.hidden = note.hidden = true; dark(); await stage.wait(long); }
+async function lights() { black.classList.remove('on'); await stage.wait(1.4); black.hidden = true; }
+/** one by one the lamps go out, until there is only one left */
+async function narrow(keep_: R.Who) { stage.stare = keep_ === 'you' ? null : keep_; if (keep_ !== 'you') void stage.lamp('you', .1, .8); for (const x of g.here.filter((x) => x !== keep_).sort(() => Math.random() - .5)) { void stage.lamp(x, 0); sfx('lamp', .6, .85); await stage.wait(.24); } void stage.lamp(keep_, 1); }
+/** left to right, as they sit */
+const seat = (n: R.Npc) => (SEVEN.indexOf(n) - 3) / 3.6;
+/** the others, in the dark. Everybody at the first one. After that it's whoever can't hold it in. */
+function panic(left: R.Npc[], first_: boolean, vol = 1) {
+  if (FASTER) return; const weak = [...left].sort((a, b) => PEOPLE[a].nature.brave + PEOPLE[a].nature.calm - PEOPLE[b].nature.brave - PEOPLE[b].nature.calm + (Math.random() - .5) * 3), loud = weak.slice(0, first_ ? 4 : Math.random() < .5 ? 1 : 0), low = weak.slice(loud.length, loud.length + (first_ ? 2 : 1));
+  loud.forEach((x, i) => setTimeout(() => cry(`${x}_scream`, seat(x), (first_ ? .34 : .24) * vol, .94 + Math.random() * .1, first_ ? 3 : 1.2), (first_ ? 420 : 700) + i * (230 + Math.random() * 260))); low.forEach((x, i) => setTimeout(() => cry(`${x}_cry`, seat(x), .5 * vol, .95 + Math.random() * .1), (first_ ? 2300 : 1300) + i * 900));
 }
-function renderProfiles() {
-  const active=selectedProfile?participants.find(p=>p.id===selectedProfile):undefined;
-  shell(`${figuresMarkup(true)}<div class="topbar"><div class="brand-mark">CHOOSE <span>—</span> SESSION 01</div><div class="round-indicator">MEET THE OTHERS</div></div><section class="profile-intro"><p class="eyebrow">THE ROOM IS WAITING</p><h1>Meet the five participants.</h1><p>Select each silhouette to hear their story.</p><span class="story-progress">${storiesRead.size} / 5 STORIES HEARD</span>${storiesRead.size===5?'<button class="button button-light" id="start-round-one">Begin Round 1 <span>↗</span></button>':''}</section>${active?`<section class="profile-overlay" role="dialog" aria-modal="true" aria-labelledby="profile-name"><div class="profile-card"><p class="eyebrow">PARTICIPANT STORY</p><h2 id="profile-name">${active.name}</h2><p>${stories[active.id]}</p><button class="button button-light" id="close-profile">Back to the room <span>↗</span></button></div></section>`:''}`);
-  app.querySelectorAll<HTMLButtonElement>('[data-profile]').forEach(button=>button.addEventListener('click',()=>{selectedProfile=button.dataset.profile!;render();}));
-  app.querySelector('#close-profile')?.addEventListener('click',()=>{storiesRead.add(selectedProfile);selectedProfile='';render();});
-  app.querySelector('#start-round-one')?.addEventListener('click',()=>{phase='discussion';speakerIndex=0;render();});
+async function execute(n: R.Who) {
+  const fresh = !bled(); stage.mood(.8); await narrow(n); if (n !== 'you') stage.act(n, 'slump'); await stage.wait(.6); await say('k' + n); if (fresh) await say('first'); hush(); await stage.wait(n === 'you' ? .5 : .9); if (n === 'you') return true;
+  // the first one never sees it coming. The rest have seen what happens, and the shot cuts them off.
+  let cut = () => {}; if (!fresh) { const t = PEOPLE[n].nature, brave = t.brave >= 4 && t.calm >= 4; stage.act(n, brave ? 'back' : 'cover'); cut = brave ? cry(`${n}_cry`, seat(n), .6) : cry(`${n}_scream`, seat(n), .55); await stage.wait(brave ? 1.1 : .75 + Math.random() * .35); }
+  await shot(1, () => { cut(); panic(g.here.filter((x) => x !== n), fresh); stage.lower(); stage.remove(n); for (const x of g.here) if (x !== n) { stage.vote(x, null); void stage.lamp(x, .55); } plates_(n); stage.say(''); stage.mood(.75, .01); }, fresh ? 4.2 : 2.6); void stage.lamp('you', .5); stage.numb = true; stage.stare = n; const left = g.here.filter((x) => x !== n); if (fresh) deafen(14); for (const x of left) stage.act(x, 'back'); await lights(); await stage.wait(fresh ? 2 : .9);
+  const slow = [...left].sort(() => Math.random() - .5).slice(0, fresh ? 6 : 2); for (const x of slow) { stage.act(x, r_(x, n)); await stage.wait(fresh ? .8 : .5); } await stage.wait(fresh ? 1.6 : .9); if (fresh) { await say('after1'); await say('after2'); await say('pot'); } hush(); return false;
 }
-function renderDiscussion() {
-  const speaker=dialogue[speakerIndex]!;
-  shell(`${figuresMarkup()}<div class="topbar"><div class="brand-mark">CHOOSE <span>—</span> SESSION 01</div><div class="round-indicator">${participants.length} IN SESSION · ROUND 01</div><div class="speaker-live" aria-label="Host speaking"></div></div><div class="prompt-card"><div class="prompt-label">THE QUESTION</div><p>“${statement}”</p></div><div class="bottom-area"><div class="speaker-line"><span class="speaker-name">${speaker.speaker}</span></div><div class="subtitle">“${speaker.line}”</div><div class="response-row"><span class="response-label">YOUR RESPONSE · OPTIONAL</span><button class="response-button" data-response="AGREE">1 &nbsp; AGREE</button><button class="response-button" data-response="CHALLENGE">2 &nbsp; CHALLENGE</button><button class="response-button" data-response="ASK">3 &nbsp; ASK</button><button class="response-button" data-response="SILENT">4 &nbsp; SILENT</button><button class="continue-button" id="next-speaker">${speakerIndex===dialogue.length-1?'Make your choice':'Next speaker'} <span>↗</span></button></div></div><div class="edge-hint">CHOOSE A RESPONSE OR CONTINUE</div>`);
-  app.querySelectorAll<HTMLButtonElement>('[data-response]').forEach(button=>button.addEventListener('click',()=>{selectedResponse=button.dataset.response!;app.querySelectorAll('[data-response]').forEach(item=>item.classList.remove('selected'));button.classList.add('selected');}));
-  app.querySelector('#next-speaker')?.addEventListener('click',()=>{if(selectedResponse)responses.push(`${speaker.speaker}: ${selectedResponse}`);selectedResponse='';if(speakerIndex<dialogue.length-1){speakerIndex++;render();}else{phase='voting';render();}});
-  app.querySelectorAll<HTMLButtonElement>('[data-open-payout]').forEach(button=>button.addEventListener('click',()=>{}));
+const plates_ = (dead: R.Npc) => { for (const n of g.here) if (n !== dead) stage.name(n, first(n), ''); };
+/** what one person's death does to another */
+const r_ = (x: R.Npc, dead: R.Npc): Act => (R.bond(g, x, dead) < -.8 ? 'near' : fear(x) === 'slam' ? 'cover' : fear(x));
+// ---------------------------------------------------------------- the end
+const ENDS: Record<R.End, string> = { shot: 'You were shot.', together: 'You both went home.', alone: 'You walked out alone.', betrayed: 'You trusted them.', nobody: 'Nobody left.' };
+async function finish(e: R.End) {
+  localStorage.removeItem(KEY); clear(); const n = g.here[0], he = first(n), home = async () => { await stage.leave(); await say('truth1'); await say('truth2'); }; let bg = '#050506', fg = '#d8d8d8', p = '';
+  if (e === 'shot') { await shot(1, () => { stage.greyAll(); panic(g.here, !g.gone.length, .6); }); p = `Round ${round_()}. ${g.log.at(-1)?.danger.length === 1 ? 'You were alone on the smaller side.' : 'More fingers pointed at you than at anybody else.'}`; }
+  if (e === 'betrayed') { await shot(1, () => stage.greyAll()); p = `You disagreed. ${he} agreed, and walked out with $6 million.`; }
+  if (e === 'nobody') { await shot(2, () => stage.greyAll()); p = `You and ${he} both thought you were the one who deserved it.`; }
+  if (e === 'alone') { stage.act(n, 'cover'); const cut = FASTER ? () => {} : cry(`${n}_scream`, seat(n), .55); await stage.wait(.9); await shot(1, () => { cut(); stage.lower(); stage.remove(n); }); await lights(); await home(); p = `With $6 million. ${he} had disagreed, to save you both.`; }
+  if (e === 'together') { mix('end'); stage.lower(); for (const x of ['you', n] as R.Who[]) void stage.lamp(x, 1); await stage.wait(1); await home(); bg = '#e9e2d2'; fg = '#14171f'; p = `$3 million each. ${PEOPLE[n].end}`; }
+  nerve(0); mix('end'); hush(); tag.hidden = note.hidden = true; const seen = endings(); if (!seen.includes(e)) seen.push(e); localStorage.setItem('tc-ends', JSON.stringify(seen)); const mine = g.log.filter((r) => r.votes.you), same = mine.filter((r) => (R.leans(g.me, r.s) > .5 ? 'A' : 'D') === r.votes.you).length;
+  const d = h('div', 'end', `<div><h1 tabindex="-1">${ENDS[e]}</h1><p>${p}</p>${mine.length ? `<p class="tally">You pressed what your test said you would ${same} of ${mine.length} times.<br>You have seen ${seen.length} of 5 endings.</p>` : ''}<button class="btn">Play again</button></div>`); d.style.setProperty('--bg', bg); d.style.setProperty('--fg', fg); d.querySelector('button')!.addEventListener('click', () => location.reload()); ui.append(d); d.querySelector('button')!.focus(); (window as any).__end = { e, with: n, gone: [...g.gone], rounds: g.log.length };
 }
-function renderVoting() {
-  shell(`${figuresMarkup()}<div class="topbar"><div class="brand-mark">CHOOSE <span>—</span> SESSION 01</div><div class="round-indicator">ROUND 01 · PRIVATE VOTE</div><div class="top-balance">${money(participants[0]!.balance)}</div></div><div class="prompt-card vote-question"><div class="prompt-label">YOUR FINAL VOTE</div><p>“${statement}”</p></div><div class="screen-choices"><button class="screen-choice" data-vote="AGREE">AGREE</button><button class="screen-choice" data-vote="DISAGREE">DISAGREE</button></div><div class="vote-balance">YOUR BALANCE ${money(participants[0]!.balance)}</div>`);
-  app.querySelectorAll<HTMLButtonElement>('[data-vote]').forEach(button=>button.addEventListener('click',()=>castVote(button.dataset.vote as Vote)));
+async function play(fresh: boolean) { clear(); if (fresh) { await taxi(); const me = await test(); g = R.newGame(me); await meet(); } for (;;) { const e = await round(); if (e) return finish(e); } }
+/** the ride there. A film, made by tools/taxi.ts. If it can't play, the game goes on without it. */
+async function taxi() {
+  if (FASTER) return; const d = h('div', 'ride'), v = document.createElement('video'); v.src = './m/taxi.mp4'; v.playsInline = true; v.setAttribute('aria-label', 'You ride a taxi at night along a sea road, to a dark house. The words are written on the picture.'); d.append(v); mix('dead');
+  await new Promise<void>((done) => { const skip = h('button', 'skip all', 'Skip ride', () => done()); d.append(skip); ui.append(d); film = v; apply(); v.onended = v.onerror = () => done(); v.play().then(() => { if (paused) v.pause(); }, () => done()); skip.focus({ preventScroll: true }); });
+  film = null; v.pause(); v.removeAttribute('src'); v.load(); black.hidden = false; black.classList.add('on'); d.remove();
 }
-function castVote(choice:Vote) {
-  vote=choice;
-  participants.forEach((participant,index)=>participant.vote=index===0?choice:npcVotes[index-1]!);
-  const outcome=calculatePayout(participants.map(participant=>participant.vote!));
-  participants.forEach(participant=>{participant.balance+=outcome.byVote[participant.vote!];if(participant.balance<=-100_000)participant.eliminated=true;});
-  const agree=participants.filter(participant=>participant.vote==='AGREE').length;
-  const disagree=participants.length-agree;
-  resultText=`${agree} agreed · ${disagree} disagreed. Your balance is ${money(participants[0]!.balance)}.`;
-  saveRound({roundId:'round-01',question:statement,playerVote:vote,statements:[],selectedResponses:responses,promises:[],explanations:[],discussionEvents:[],timestamp:new Date().toISOString()});
-  phase='results';render();
+// ---------------------------------------------------------------- before the game
+async function studio(ready: Promise<unknown>) {
+  const d = h('div', 'logo', '<div role="img" aria-label="Lastvector Game Studio"><i></i><i></i><i></i></div>'); ui.append(d); const again = sessionStorage.getItem('tc-logo') || FASTER; sessionStorage.setItem('tc-logo', '1'); let over_ = () => {}; const go = new Promise<void>((r) => (over_ = r)); if (again) d.classList.add('quick');
+  if (!again) { sfx('logo', .8); setTimeout(over_, 4300); } else over_(); const any = () => over_(); addEventListener('keydown', any); addEventListener('pointerdown', any); await Promise.all([ready, go]); removeEventListener('keydown', any); removeEventListener('pointerdown', any); d.classList.add('out'); setTimeout(() => d.remove(), 700);
 }
-function renderResults() {
-  const agree=participants.filter(participant=>participant.vote==='AGREE').length;
-  const disagree=participants.length-agree;
-  shell(`<div class="topbar"><div class="brand-mark">CHOOSE <span>—</span> SESSION 01</div><div class="round-indicator">ROUND 01 · RESULT</div><div class="top-balance">${money(participants[0]!.balance)}</div></div><section class="results-panel"><p class="eyebrow">THE ROOM HAS DECIDED</p><h2>${resultText}</h2><div class="vote-reveal">${participants.map(participant=>`<div class="vote-row"><span class="vote-name">${participant.name}</span><span class="vote-choice ${participant.vote==='AGREE'?'agree':'disagree'}">${participant.vote}</span><span class="vote-change">${participant.vote?money(payoutRules[`${agree}:${disagree}`]?.[participant.vote==='AGREE'?'agree':'disagree']??0):''}</span></div>`).join('')}</div><button class="button button-light" id="finish">Return to start <span>↗</span></button></section>`);
-  app.querySelector('#finish')?.addEventListener('click',()=>{clearInterval(timer);speakerIndex=0;responses=[];phase='start';render();});
+async function menu(save: string | null) {
+  mix('title'); stage.labels(false); stage.lamps(1); await stage.menuView(); stage.mood(.62, .01); const seen = endings(), d = h('div', 'title', `<h1><span>Two</span><span>Choices</span></h1><nav aria-label="Main menu"></nav><small>Arrow keys and Enter, or click</small>`), nav = d.querySelector('nav')!, item = (id: string, html: string, f: () => void) => { const b = h('button', '', html, () => { void wake(); sfx('tick', .7); f(); }); b.dataset.id = id; b.addEventListener('pointerenter', () => { b.focus(); sfx('paper', .25); }); nav.append(b); };
+  if (save) item('cont', `Continue<small>Round ${JSON.parse(save).g.gone.length + 1}</small>`, () => asking?.('cont'));
+  item('new', 'New game', () => { if (!save) { asking?.('new'); return; } overlay('<div class="menu" role="dialog" aria-label="Start again?"><h2>Start again?</h2><p>Your saved game will be replaced.</p><div class="row"><button class="btn" data-close>Keep my game</button><button class="btn" data-id="sure">Start a new game</button></div></div>'); over!.querySelector('[data-id="sure"]')!.addEventListener('click', () => { shut(); asking?.('new'); }); });
+  item('online', 'Online mode<small><svg viewBox="0 0 16 18" aria-hidden="true"><path d="M2 8h12v9H2zM4.6 8V5.4a3.4 3.4 0 0 1 6.8 0V8"/></svg>Locked</small>', () => overlay('<div class="menu" role="dialog" aria-label="Online mode"><h2>Online mode</h2><p>Play against real people instead. It isn\'t ready yet.</p><div class="row"><button class="btn" data-close>Back</button></div></div>'));
+  nav.lastElementChild!.classList.add('locked');
+  item('ends', `Endings<small>${seen.length} of 5</small>`, () => overlay(`<div class="menu" role="dialog" aria-label="Endings"><h2>Endings</h2><ol class="ends">${(Object.keys(ENDS) as R.End[]).map((e) => `<li class="${seen.includes(e) ? 'yes' : ''}">${seen.includes(e) ? ENDS[e] : 'Not found yet'}</li>`).join('')}</ol><div class="row"><button class="btn" data-close>Back</button></div></div>`));
+  item('set', 'Settings', () => { overlay(`<div class="menu" role="dialog" aria-label="Settings"><h2>Settings</h2>${knobs()}<div class="row"><button class="btn" data-close>Back</button></div></div>`); turnable(); });
+  item('credits', 'Credits', () => overlay('<div class="menu" role="dialog" aria-label="Credits"><h2>Credits</h2><p>A game by Lastvector Game Studio.</p><p>People made from Renderpeople scans. Voices by Kokoro. Built with three.js.</p><div class="row"><button class="btn" data-close>Back</button></div></div>'));
+  ui.append(d); nav.querySelector('button')!.focus({ preventScroll: true }); const a = await ask(); void wake(); d.remove(); stage.mood(1, .01); return a;
 }
-document.addEventListener('keydown',event=>{if(event.key==='Escape'&&phase!=='start'){clearInterval(timer);phase='start';render();}});
-render();
+(async () => {
+  for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => void wake(), { once: true }); const sounds = loadAudio(['host'], R.ORDER.flatMap((n) => [`${n}_scream`, `${n}_cry`])); await studio(Promise.all([stage.build(() => {}), sounds])); apply(); Object.assign(window, { stage, game: () => g }); stage.onflick = () => sfx('creak', .5, .8 + Math.random() * .4); page(true); plates();
+  const save = localStorage.getItem(KEY), a = await menu(save);
+  if (a === 'cont' && save) { g = JSON.parse(save).g; for (const w of g.gone) stage.remove(w); stage.settle(); stage.labels(true); stage.lamps(0); await stage.table(.01); await play(false); } else await play(true);
+})();

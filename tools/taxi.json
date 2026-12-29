@@ -1,0 +1,5 @@
+{
+  "about": "The words in the taxi: when each starts, how long it stays, and what it says. Letters appear at 'speed' a second, with a breath after a full stop. taxi.ts draws them and ride.py makes a blip for them, both from this file.",
+  "speed": 24, "breath": 0.32, "length": 35.5,
+  "say": [[0.8, 2.8, "Last winter, a cable snapped."], [3.9, 3.0, "Twelve people fell. One of them lived."], [7.5, 2.4, "You."], [10.2, 3.4, "Everybody wants to know why it was you."], [14.4, 2.9, "The job went. Then the flat."], [17.6, 2.9, "You stopped answering the phone."], [20.7, 4.2, "Then a stranger rang. He was saving you a chair."], [25.1, 2.7, "You said yes before he'd finished."], [28.6, 2.6, "You should have asked him"], [31.4, 3.5, "what happens to the people who lose."]]
+}
