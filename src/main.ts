@@ -20,7 +20,7 @@ function hud() { const n = g.here.length + 1; tag.hidden = note.hidden = false; 
 /** one line that always says what to do now */
 function tell(t: string, small = '', cls = '') { todo.className = 'todo ' + cls; todo.innerHTML = t ? `<b>${t}</b>${small ? `<span>${small}</span>` : ''}` : ''; todo.hidden = !t; }
 /** the more danger you're in, the darker the edges and the faster the heart */
-let beat = () => {}, gasp_ = () => {}, rate = 0; function nerve(x: number) { stage.fear = Math.min(1, x * .5 + (g.gone.length / 6) * .75); edge.style.setProperty('--d', String(x)); edge.classList.toggle('you', x > .55); const k = x < .05 ? 0 : Math.round((.75 + x * .75) * 10) / 10; if (k === rate) return; rate = k; beat(); gasp_(); beat = k ? sfx('heart', .2 + x * .5, k, true) : () => {}; gasp_ = k && bled() ? sfx('breathe', .1 + stage.fear * .3, .85 + stage.fear * .5, true) : () => {}; }
+let beat = () => {}, rate = 0; function nerve(x: number) { stage.fear = Math.min(1, x * .5 + (g.gone.length / 6) * .75); edge.style.setProperty('--d', String(x)); edge.classList.toggle('you', x > .55); const k = x < .05 ? 0 : Math.round((.75 + x * .75) * 10) / 10; if (k === rate) return; rate = k; beat(); beat = k ? sfx('heart', .2 + x * .5, k, true) : () => {}; }
 /** some lines have two or three versions, and the same one never comes twice in a row */
 const said: Record<string, string> = {};
 async function say(base: string) { const all = [base, base + '_b', base + '_c'].filter((k) => k in lines), key = pick(all.length > 1 ? all.filter((k) => k !== said[base]) : all); said[base] = key; spoken?.stop(); const s = (spoken = speak('host', key, lines[key])); sub.innerHTML = `<p>${lines[key]}</p>`; sub.hidden = skip.hidden = false; await s.done; if (spoken === s) { skip.hidden = true; await stage.wait(.3); } }
@@ -109,7 +109,7 @@ async function round(): Promise<R.End | null> {
   if (odd?.how === 'run') { await escape(them.includes(odd.n) || !them.length ? odd.n : [...them].sort((a, b) => PEOPLE[a].nature.brave - PEOPLE[b].nature.brave)[0], r); return null; }
   let at = g.here[0]; if (all) { tell('Nobody is safe. Point at somebody', `The most pointed-at person is ${bled() ? 'shot' : 'out'}.`, 'bad'); at = await choose(g.here, (n) => `Point at ${first(n)}`); } else if (!inD) { tell('You are safe. Point at somebody in danger', '', 'good'); at = await choose(them, (n) => `Point at ${first(n)}`); } else if (them.length) { tell('You are in danger. Look at somebody who is safe', 'If they like you, they may point at somebody else.', 'bad'); at = await choose(g.here.filter((n) => !d.includes(n)), (n) => `Look at ${first(n)}`); }
   clear(); const tally = R.point(g, r, at), seen: Partial<Record<R.Who, number>> = {}, badge: Partial<Record<R.Who, HTMLElement>> = {}; await say('point'); hush();
-  const put = (a: R.Who) => { const w = r.points[a]; if (!w) return false; seen[w] = (seen[w] ?? 0) + 1; if (w === 'you') { tell(`${seen.you} pointing at you`, '', 'bad'); nerve(1); } else { const b = (badge[w] ??= mark(w, '', 'count')); b.innerHTML = `<b>${seen[w]}</b>`; } if (a !== 'you') stage.aim(a, w); sfx('lift', 1, .9 + seen[w]! * .08); return true; };
+  const put = (a: R.Who) => { const w = r.points[a]; if (!w) return false; seen[w] = (seen[w] ?? 0) + 1; if (w === 'you') { tell(`${seen.you} pointing at you`, '', 'bad'); nerve(1); } else { const b = (badge[w] ??= mark(w, '', 'count')); b.innerHTML = `<b>${seen[w]}</b>`; } if (a !== 'you') stage.aim(a, w); else stage.pointAt(w as R.Npc); sfx('lift', 1, .9 + seen[w]! * .08); return true; };
   if (put('you')) await stage.wait(.7); for (const a of R.order()) if (put(a)) await stage.wait(.62); await stage.wait(.9); const out = r.out!, top = tally[out] ?? 0; if (d.filter((w) => (tally[w] ?? 0) === top).length > 1) await say('tie');
   tell(''); if (await execute(out)) return 'shot'; R.kill(g, out); R.choose(g); return null;
 }
@@ -120,23 +120,23 @@ async function lights() { black.classList.remove('on'); await stage.wait(1.4); b
 /** one by one the lamps go out, until there is only one left */
 async function narrow(keep_: R.Who) { stage.stare = keep_ === 'you' ? null : keep_; if (keep_ !== 'you') void stage.lamp('you', .1, .8); for (const x of g.here.filter((x) => x !== keep_).sort(() => Math.random() - .5)) { void stage.lamp(x, 0); sfx('lamp', .6, .85); await stage.wait(.24); } void stage.lamp(keep_, 1); }
 /** left to right, as they sit */
-const scream = (n: R.Npc) => `${n}_scream${1 + Math.floor(Math.random() * 2)}`, breath = () => `breath${1 + Math.floor(Math.random() * 4)}`, seat = (n: R.Npc) => (SEVEN.indexOf(n) - 3) / 3.6;
+const scream = (n: R.Npc) => `${n}_scream${1 + Math.floor(Math.random() * 2)}`, seat = (n: R.Npc) => (SEVEN.indexOf(n) - 3) / 3.6;
 /** the others, in the dark. Everybody at the first one. After that it's whoever can't hold it in. */
 function panic(left: R.Npc[], first_: boolean, vol = 1) {
-  if (FASTER) return; const weak = [...left].sort((a, b) => PEOPLE[a].nature.brave + PEOPLE[a].nature.calm - PEOPLE[b].nature.brave - PEOPLE[b].nature.calm + (Math.random() - .5) * 3), loud = weak.slice(0, first_ ? 4 : Math.random() < .5 ? 1 : 0), low = weak.slice(loud.length, loud.length + (first_ ? 2 : 1));
-  loud.forEach((x, i) => setTimeout(() => cry(scream(x), seat(x), (first_ ? .34 : .24) * vol, .94 + Math.random() * .1, first_ ? 3 : 1.2), (first_ ? 420 : 700) + i * (230 + Math.random() * 260))); low.forEach((x, i) => setTimeout(() => cry(breath(), seat(x), .7 * vol, .95 + Math.random() * .1), (first_ ? 2300 : 1300) + i * 900));
+  if (FASTER) return; const weak = [...left].sort((a, b) => PEOPLE[a].nature.brave + PEOPLE[a].nature.calm - PEOPLE[b].nature.brave - PEOPLE[b].nature.calm + (Math.random() - .5) * 3), loud = weak.slice(0, first_ ? 4 : Math.random() < .5 ? 1 : 0);
+  loud.forEach((x, i) => setTimeout(() => cry(scream(x), seat(x), (first_ ? .34 : .24) * vol, .94 + Math.random() * .1, first_ ? 3 : 1.2), (first_ ? 420 : 700) + i * (230 + Math.random() * 260)));
 }
 async function execute(n: R.Who) {
   const fresh = !bled(); stage.mood(.8); await narrow(n); if (n !== 'you') stage.act(n, 'slump'); await stage.wait(.6); await say('k' + n); if (fresh) await say('first'); hush(); await stage.wait(n === 'you' ? .5 : .9); if (n === 'you') return true;
   // the first one never sees it coming. The rest have seen what happens, and the shot cuts them off.
-  let cut = () => {}; if (!fresh) { const t = PEOPLE[n].nature, brave = t.brave >= 4 && t.calm >= 4; stage.act(n, brave ? 'back' : 'cover'); cut = brave ? cry(breath(), seat(n), .8) : cry(scream(n), seat(n), .55); await stage.wait(brave ? 1.1 : .75 + Math.random() * .35); }
+  let cut = () => {}; if (!fresh) { const t = PEOPLE[n].nature, brave = t.brave >= 4 && t.calm >= 4; stage.act(n, brave ? 'back' : 'cover'); cut = brave ? cut : cry(scream(n), seat(n), .55); await stage.wait(brave ? 1.1 : .75 + Math.random() * .35); }
   await fall(n, fresh, cut); if (fresh) { await say('after1'); await say('after2'); await say('pot'); } hush(); return false;
 }
 /** the shot, the dark, and what it does to everybody who is still there */
 async function fall(n: R.Npc, fresh: boolean, cut: () => void, at: R.Npc = n) {
   await shot(1, () => { cut(); panic(g.here.filter((x) => x !== n), fresh); stage.lower(); stage.remove(n, at); stage.stress = (g.gone.length + 1) / 6; stage.wring(true); for (const x of g.here) if (x !== n) { stage.vote(x, null); void stage.lamp(x, .55); } plates_(n); stage.say(''); stage.mood(.75, .01); }, fresh ? 4.2 : 2.6); void stage.lamp('you', .5); stage.numb = true; stage.stare = n; nerve(.7); const left = g.here.filter((x) => x !== n); if (fresh) deafen(14); for (const x of left) stage.act(x, 'back'); await lights(); await stage.wait(fresh ? 2 : .8);
   // Nobody takes it the same way. The frightened go first, and it takes some of them a while.
-  const slow = [...left].sort((a, b) => PEOPLE[a].nature.brave + PEOPLE[a].nature.calm - PEOPLE[b].nature.brave - PEOPLE[b].nature.calm + (Math.random() - .5) * 4); for (const [i, x] of slow.entries()) { stage.act(x, r_(x, n)); if (!FASTER && i < 3 && Math.random() < .6) cry(breath(), seat(x), .45, .92 + Math.random() * .16); await stage.wait((fresh ? .75 : .42) + Math.random() * .3); } await stage.wait(fresh ? 1.6 : 1.1); if (slow[0]) stage.act(slow[0], r_(slow[0], n));
+  const slow = [...left].sort((a, b) => PEOPLE[a].nature.brave + PEOPLE[a].nature.calm - PEOPLE[b].nature.brave - PEOPLE[b].nature.calm + (Math.random() - .5) * 4); for (const x of slow) { stage.act(x, r_(x, n)); await stage.wait((fresh ? .75 : .42) + Math.random() * .3); } await stage.wait(fresh ? 1.6 : 1.1); if (slow[0]) stage.act(slow[0], r_(slow[0], n));
 }
 /** once in a while somebody won't press. He asks twice. */
 async function refuse(n: R.Npc, you: R.Vote, votes: Partial<Record<R.Npc, R.Vote>>) {
@@ -189,7 +189,7 @@ async function menu(save: string | null) {
   ui.append(d); nav.querySelector('button')!.focus({ preventScroll: true }); const a = await ask(); void wake(); d.remove(); stage.mood(1, .01); return a;
 }
 /** everything tonight's seven might need to shout */
-const ears = () => [...SEVEN.flatMap((n) => [`${n}_scream1`, `${n}_scream2`]), ...[1, 2, 3, 4].map((i) => 'breath' + i)], hear = () => void loadCries(ears());
+const ears = () => SEVEN.flatMap((n) => [`${n}_scream1`, `${n}_scream2`]), hear = () => void loadCries(ears());
 (async () => {
   for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => void wake(), { once: true }); const sounds = loadAudio(['host'], ears()); await studio(Promise.all([stage.build(() => {}), sounds])); apply(); Object.assign(window, { stage, game: () => g, rules: R }); stage.onflick = () => sfx('creak', .5, .8 + Math.random() * .4); page(true); plates();
   const save = localStorage.getItem(KEY), a = await menu(save);

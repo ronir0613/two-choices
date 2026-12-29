@@ -1,4 +1,4 @@
-"""Cuts the recorded screams for each person, and makes the shaking breaths. The recordings are listed in docs/ASSET_SOURCES.md.
+"""Cuts the recorded screams for each person, and makes the running feet. The recordings are listed in docs/ASSET_SOURCES.md.
 usage: python screams.py <folder with the unpacked recordings>"""
 import numpy as np, os, subprocess, sys
 SR = 44100; IN = sys.argv[1]; OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'public', 'a')
@@ -17,13 +17,6 @@ for w, takes in WHO.items():
     for i, (f, a, b, k) in enumerate(takes):
         x = np.frombuffer(subprocess.run(['ffmpeg', '-v', 'error', '-i', f'{IN}/{f}', '-af', f'atrim={a}:{b},asetpts=PTS-STARTPTS,highpass=f=120,aresample={SR},asetrate={int(SR * k)},aresample={SR}', '-ac', '1', '-ar', str(SR), '-f', 'f32le', '-'], capture_output=True, check=True).stdout, np.float32).astype(float)
         n = int(SR * .012); x[:n] *= np.linspace(0, 1, n); n = min(len(x), int(SR * .08)); x[-n:] *= np.linspace(1, 0, n); save(f'{w}_scream{i + 1}', x, .45, .3)
-# somebody trying not to be heard: breath dragged in, held, let out in pieces
-def puff(s, lo, hi, up): m = int(SR * s); v = np.arange(m) / m; return band(R.standard_normal(m), lo, hi) * (v ** 1.5 * np.minimum(1, (1 - v) * 10) if up else np.minimum(1, v * 14) * (1 - v) ** 1.6) * (1 + .5 * np.sin(2 * np.pi * (9 + 4 * R.random()) * v * s + R.random() * 6))
-gap = lambda s: np.zeros(int(SR * s))
-for i in range(4): save(f'breath{i + 1}', np.concatenate([puff(.38 + .1 * R.random(), 900, 3600, True), gap(.12), *[q for k in range(3 + i % 2) for q in (puff(.13 + .06 * R.random(), 700, 2600, True) * .7, gap(.05))], gap(.1), puff(.8, 350, 1700, False) * .8]), .3, .09)
-# your own breathing, close, over and over
-L = int(SR * 3.2); y = np.zeros(L); p = puff(1.15, 700, 2600, True) * .55; y[:len(p)] += p; p = puff(1.35, 300, 1500, False); s = int(SR * 1.42); y[s:s + len(p)] += p; y = y / np.abs(y).max() * .5
-subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '1', '-i', '-', '-c:a', 'libvorbis', '-b:a', '64k', f'{OUT}/breathe.ogg'], input=y.astype(np.float32).tobytes(), check=True)
 # running shoes on concrete, and a chair thrown back
 def hit(): m = int(SR * .16); v = np.arange(m) / SR; return band(R.standard_normal(m), 90, 1500) * np.exp(-v * 42) + np.sin(2 * np.pi * 78 * v) * np.exp(-v * 30) * .7
 z = np.zeros(int(SR * 2.6)); q = np.random.default_rng(3); t = .02
