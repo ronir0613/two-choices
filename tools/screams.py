@@ -1,32 +1,31 @@
-"""The screams and the crying, one of each for every person, made from scratch. usage: python screams.py [who,who]"""
+"""Cuts the recorded screams for each person, and makes the shaking breaths. The recordings are listed in docs/ASSET_SOURCES.md.
+usage: python screams.py <folder with the unpacked recordings>"""
 import numpy as np, os, subprocess, sys
-SR = 44100; OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'public', 'a')
-# highest note (Hz), size of the throat (1 = a tall man), how torn the voice is, seconds, how high they cry
-WHO = {'nia': (930, 1.16, .5, 1.5, 400), 'kai': (640, 1.03, .75, 1.35, 270), 'zara': (1120, 1.18, .35, 1.7, 430), 'damian': (520, 1.0, .85, 1.25, 215), 'maya': (1240, 1.2, .45, 1.8, 470), 'leo': (450, .95, 1.0, 1.4, 180), 'dana': (820, 1.13, .7, 1.2, 360)}
-OPEN = ((950, 190, 1), (1480, 220, .85), (3050, 330, .6), (4200, 500, .4), (6200, 1200, .14))  # a mouth as wide as it goes
-SOFT = ((640, 130, 1), (1150, 160, .5), (2600, 260, .2), (3600, 400, .08))
+SR = 44100; IN = sys.argv[1]; OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'public', 'a')
+Y, W, F, A = 'a/o/yelling sounds/', 'b/screams.ogg', 'd/o/', 'e/o/'
+# file, start, end, speed (higher and shorter above 1). Two each, so the same person never screams the same way twice.
+WHO = {'kai': [(Y + '3yell9.wav', .33, 2, 1.06), (Y + '3yell14.wav', .2, 1.3, 1.06)], 'damian': [(Y + '2yell8.wav', .12, 1.5, .96), (Y + '2yell4.wav', .6, 2, .96)], 'leo': [(Y + '3yell1.wav', .33, 2, .88), (Y + '3yell2.wav', .2, 1.5, .88)],
+       'marcus': [(Y + 'yell10.wav', .26, 2, .93), (Y + 'yell11.wav', .42, 2.3, .93)], 'omar': [(Y + 'yell1.wav', 1.42, 2.9, 1), (Y + 'yell4.wav', .42, 1.5, 1)], 'theo': [(Y + '3yell13.wav', .04, 3, 1), (Y + '3yell10.wav', .18, 1.5, 1)], 'walt': [(A + 'aargh5.ogg', 0, 1.05, .92), (A + 'aargh4.ogg', 0, .9, .9)],
+       'nia': [(F + '3.ogg', .04, 1.31, 1), (F + '4.ogg', 0, .9, .92)], 'zara': [(W, .02, 1.4, 1), (W, 1.76, 3, .98)], 'maya': [(F + '2.ogg', 0, 1.25, 1.05), (F + '1.ogg', 0, .6, 1.03)], 'dana': [('c/fs1.ogg', .6, 1.8, .92), (F + '3.ogg', .04, 1.31, .88)],
+       'ivy': [(W, 1.76, 3, 1.06), (W, 5.17, 6.5, 1)], 'celeste': [(F + '4.ogg', 0, .92, 1), ('c/fs1.ogg', .6, 1.8, 1)], 'bea': [(W, 3.38, 4.9, .87), (F + '2.ogg', 0, 1.25, .88)]}
 def band(x, lo, hi): X = np.fft.rfft(x); f = np.fft.rfftfreq(len(x), 1 / SR) + 1e-3; return np.fft.irfft(X / (1 + (lo / f) ** 4) ** .5 / (1 + (f / hi) ** 4) ** .5, len(x))
-def wander(R, n, hz): x = band(R.standard_normal(n), .4, hz); return x / (np.abs(x).max() + 1e-9)
-def throat(f, form, k): return sum(g / (1 + ((f - c * k) / (w * k)) ** 2) for c, w, g in form) + .015
-def voice(R, f0, form, k, torn, tilt, breath):
-    n = len(f0); T = np.arange(n) / SR; f0 = f0 * (1 + .012 * wander(R, n, 60) + .034 * wander(R, n, 8)); ph = 2 * np.pi * np.cumsum(f0) / SR; y = np.zeros(n)
-    for h in range(1, int(11000 / f0.min()) + 1):
-        f = f0 * h; y += np.sin(ph * h + h * h * .7) * throat(f, form, k) * h ** -tilt * (f < 11000)
-        if torn > .2: y += np.sin(ph * (h - .5) + h) * throat(f - f0 / 2, form, k) * h ** -tilt * .38 * torn * np.clip(wander(R, n, 5) + .35, 0, 1)  # the voice splits
-    rough = 1 - torn * .5 * (.5 + .5 * np.sin(2 * np.pi * np.cumsum(62 + 22 * wander(R, n, 6)) / SR)) * (.6 + .4 * wander(R, n, 14))
-    air = sum(band(R.standard_normal(n), (c - w) * k, (c + w) * k) * g for c, w, g in form); return y / np.abs(y).max() * rough + air / np.abs(air).max() * breath
-IRR = np.random.default_rng(8); IRT = np.arange(int(SR * 1.5)) / SR; IR = [band(IRR.standard_normal(len(IRT)) * np.exp(-IRT * 4.6), 180, 5200) for _ in (0, 1)]; IR = [i / np.sqrt((i ** 2).sum()) for i in IR]
-def save(name, x, wet, peak):
-    n = len(x) + len(IR[0]); X = np.fft.rfft(x, n); d = np.zeros(n); d[:len(x)] = x; y = np.stack([d + wet * np.fft.irfft(X * np.fft.rfft(i, n), n) for i in IR], 1); y = y / np.abs(y).max() * peak
-    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '2', '-i', '-', '-ac', '1', '-c:a', 'libvorbis', '-b:a', '72k', f'{OUT}/{name}.ogg'], input=y.astype(np.float32).tobytes(), check=True)
-for i, (w, (top, k, torn, secs, low)) in enumerate(WHO.items()):
-    if len(sys.argv) > 1 and w not in sys.argv[1].split(','): continue
-    R = np.random.default_rng(40 + i); n = int(SR * secs); u = np.arange(n) / n
-    f0 = top * np.interp(u, [0, .07, .2, .55, .8, 1], [.5, .86, 1, .97, .88, .5]); env = np.interp(u, [0, .035, .15, .7, .9, 1], [0, .75, 1, .9, .5, 0])
-    s = np.tanh(voice(R, f0, OPEN, k, max(torn, .6), .55, .2) * 1.9) * env; save(f'{w}_scream', s, .5, .9)
-    # a breath dragged in, then three sobs that fall
-    parts = []; m = int(SR * .42); v = np.arange(m) / m; parts.append(band(R.standard_normal(m), 900 * k, 3400 * k) * v ** 1.6 * np.minimum(1, (1 - v) * 14) * 1.1)
-    for a, l in ((1, .3), (.75, .24), (.5, .34)):
-        m = int(SR * l); v = np.arange(m) / m; parts += [np.zeros(int(SR * (.07 + R.random() * .08))), voice(R, low * a ** .2 * np.interp(v, [0, .2, 1], [.95, 1.18, .74]), SOFT, k, torn * .35, 1.1, .4) * np.sin(np.pi * v ** .6) ** 1.3 * a * .8]
-    save(f'{w}_cry', np.concatenate(parts), .4, .7)
-    print(w, 'done', flush=True)
+R = np.random.default_rng(8); T = np.arange(int(SR * 1.5)) / SR; IR = band(R.standard_normal(len(T)) * np.exp(-T * 4.6), 180, 5200); IR /= np.sqrt((IR ** 2).sum())
+def save(name, x, wet, loud):
+    n = len(x) + len(IR); y = np.pad(x, (0, len(IR))) + wet * np.fft.irfft(np.fft.rfft(x, n) * np.fft.rfft(IR, n), n); w = SR // 20; r = np.sqrt(np.convolve(y ** 2, np.ones(w) / w, 'same')); y = y / np.percentile(r[r > r.max() * .3], 60) * loud; y = np.tanh(y * 1.1) / 1.1
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '1', '-i', '-', '-c:a', 'libvorbis', '-b:a', '80k', f'{OUT}/{name}.ogg'], input=y.astype(np.float32).tobytes(), check=True)
+for w, takes in WHO.items():
+    for i, (f, a, b, k) in enumerate(takes):
+        x = np.frombuffer(subprocess.run(['ffmpeg', '-v', 'error', '-i', f'{IN}/{f}', '-af', f'atrim={a}:{b},asetpts=PTS-STARTPTS,highpass=f=120,aresample={SR},asetrate={int(SR * k)},aresample={SR}', '-ac', '1', '-ar', str(SR), '-f', 'f32le', '-'], capture_output=True, check=True).stdout, np.float32).astype(float)
+        n = int(SR * .012); x[:n] *= np.linspace(0, 1, n); n = min(len(x), int(SR * .08)); x[-n:] *= np.linspace(1, 0, n); save(f'{w}_scream{i + 1}', x, .45, .3)
+# somebody trying not to be heard: breath dragged in, held, let out in pieces
+def puff(s, lo, hi, up): m = int(SR * s); v = np.arange(m) / m; return band(R.standard_normal(m), lo, hi) * (v ** 1.5 * np.minimum(1, (1 - v) * 10) if up else np.minimum(1, v * 14) * (1 - v) ** 1.6) * (1 + .5 * np.sin(2 * np.pi * (9 + 4 * R.random()) * v * s + R.random() * 6))
+gap = lambda s: np.zeros(int(SR * s))
+for i in range(4): save(f'breath{i + 1}', np.concatenate([puff(.38 + .1 * R.random(), 900, 3600, True), gap(.12), *[q for k in range(3 + i % 2) for q in (puff(.13 + .06 * R.random(), 700, 2600, True) * .7, gap(.05))], gap(.1), puff(.8, 350, 1700, False) * .8]), .3, .09)
+# your own breathing, close, over and over
+L = int(SR * 3.2); y = np.zeros(L); p = puff(1.15, 700, 2600, True) * .55; y[:len(p)] += p; p = puff(1.35, 300, 1500, False); s = int(SR * 1.42); y[s:s + len(p)] += p; y = y / np.abs(y).max() * .5
+subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '1', '-i', '-', '-c:a', 'libvorbis', '-b:a', '64k', f'{OUT}/breathe.ogg'], input=y.astype(np.float32).tobytes(), check=True)
+# running shoes on concrete, and a chair thrown back
+def hit(): m = int(SR * .16); v = np.arange(m) / SR; return band(R.standard_normal(m), 90, 1500) * np.exp(-v * 42) + np.sin(2 * np.pi * 78 * v) * np.exp(-v * 30) * .7
+z = np.zeros(int(SR * 2.6)); q = np.random.default_rng(3); t = .02
+while t < 2.3: h = hit() * (.8 + .4 * q.random()); s = int(SR * t); z[s:s + len(h)] += h; t += .185 + .03 * q.random()
+save('steps', z, .35, .2)

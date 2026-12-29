@@ -1,6 +1,6 @@
 # Two Choices
 
-Eight people, eight tables, one light over each of you. Two of you will be left at the end.
+Eight people, eight tables, one light over each of you. The other seven change from game to game. Two of you will be left at the end.
 
 1. A sentence is read out.
 2. Everyone presses **Agree** or **Disagree**, in secret.
@@ -36,5 +36,5 @@ The game saves at the start of every round. Online mode is in the menu, but it's
 - The people, the test and which trait each sentence is about are in `src/people.ts`. What the host says is in `src/script.json`. The rules are in `src/rules.ts`. **They all spoil the game.**
 - The taxi ride is a film, `public/m/taxi.mp4`. Its words are in `tools/taxi.json`, its pictures in `tools/taxi.ts` and its sound in `tools/ride.py`. To take it out of the game, remove `await taxi();` from `src/main.ts`.
 - `node tools/sim.ts` plays thousands of games to check the balance.
-- `tools/voices.py` re-records the host after a line changes, and `tools/sound.py` remakes the music and sounds. `tools/screams.py` makes the screams.
-- The seven people are made from three Renderpeople scans, reshaped and recoloured. Where they came from is in `docs/ASSET_SOURCES.md`.
+- `tools/voices.py` re-records the host after a line changes, and `tools/sound.py` remakes the music and sounds. `tools/screams.py` cuts the screams from recordings and makes the breathing and the running.
+- There are fourteen people, and seven of them turn up each game. All fourteen are made from three Renderpeople scans, reshaped and recoloured. Where they came from is in `docs/ASSET_SOURCES.md`.

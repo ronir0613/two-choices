@@ -5,14 +5,15 @@ master.connect(ctx.destination); for (const b of ['voice', 'music', 'sfx'] as Bu
 export function deafen(s: number) { const f = ear.frequency, t = ctx.currentTime; f.cancelScheduledValues(t); f.setValueAtTime(420, t); f.setValueAtTime(420, t + s * .35); f.exponentialRampToValueAtTime(20000, t + s); }
 const cache = new Map<string, Promise<AudioBuffer | null>>(), env: Record<string, Record<string, [string, string]>> = {}, layers: Record<string, GainNode> = {};
 const get = (u: string) => { let p = cache.get(u); if (!p) { p = fetch(u).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject())).then((b) => ctx.decodeAudioData(b)).catch(() => null); cache.set(u, p); } return p; };
-const SFX = ['lift', 'paper', 'tick', 'good', 'bad', 'swell', 'gun', 'heart', 'logo', 'open', 'press', 'lamp', 'splat', 'creak'], LOOPS = ['dread', 'vibes', 'pulse', 'hum'];
+const SFX = ['lift', 'paper', 'tick', 'good', 'bad', 'swell', 'gun', 'heart', 'logo', 'open', 'press', 'lamp', 'splat', 'creak', 'breathe', 'steps'], LOOPS = ['dread', 'vibes', 'pulse', 'hum'];
 /** only for the self-playing tests: no voices, no pauses. It never stays in the address, so a reload is always the real game. */
 export const FAST = new URLSearchParams(location.search).get('test') === 'nosound'; if (FAST) history.replaceState(null, '', location.pathname);
 export const volume = (b: Bus, v: number) => bus[b].gain.setTargetAtTime(v * v, ctx.currentTime, 0.05);
 export const wake = () => ctx.resume();
 let held = false; export const suspend = (off: boolean) => { held = off; return off ? ctx.suspend() : ctx.resume(); };
+export const loadCries = (cries: string[]) => { for (const c of cries) void get(`./a/${c}.ogg`); };
 export async function loadAudio(who: string[], cries: string[] = []) {
-  for (const c of cries) void get(`./a/${c}.ogg`);
+  loadCries(cries);
   await Promise.all([...SFX.map((s) => get(`./a/${s}.ogg`)), ...who.map((w) => fetch(`./v/${w}.json`).then((r) => r.json()).then((j) => (env[w] = j)).catch(() => (env[w] = {})))]);
   Promise.all(LOOPS.map((n) => get(`./a/${n}.ogg`))).then((bs) => { const t = ctx.currentTime + 0.1; bs.forEach((b, i) => { if (!b) return; const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = b; s.loop = true; g.gain.value = 0; s.connect(g); g.connect(bus.music); s.start(t); layers[LOOPS[i]] = g; }); mix(mood); });
 }
